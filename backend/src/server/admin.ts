@@ -266,7 +266,8 @@ async function updateMatchFormat(
 ) {
   const matchId = match.id;
   const custom = match.bo === CUSTOM_FORMAT || format.bo === CUSTOM_FORMAT;
-  if (match.status !== 'CREATED' && (custom || !isCoreAdmin))
+  const twoTeamBo5 = match.bo === 'BO5' || format.bo === 'BO5';
+  if (match.status !== 'CREATED' && (custom || twoTeamBo5 || !isCoreAdmin))
     throw badRequest('赛事已开始，赛制不可再修改');
   const oldLimit = matchTeamLimit(match.bo, match.customTeamCount);
   const newLimit = matchTeamLimit(format.bo, format.customTeamCount);
@@ -284,6 +285,8 @@ async function updateMatchFormat(
         throw badRequest('本场赛事已有道具卡使用记录，无法关闭道具卡');
       await tx.matchHeroProtection.deleteMany({ where: { matchId, card: { consumedAt: null } } });
     }
+  }
+  if (custom || twoTeamBo5) {
     if (
       oldLimit !== newLimit &&
       (await tx.matchSignup.count({
@@ -293,6 +296,14 @@ async function updateMatchFormat(
       throw badRequest('已有选手入队，请先清空选人草稿再修改人数');
     if (newLimit && (await tx.team.count({ where: activeMatchTeamWhere(matchId) })) > newLimit)
       throw badRequest('现有队伍超过新赛制名额，请先调整队伍数量');
+    if (
+      (match.bo !== format.bo || match.roundFormats.join() !== format.roundFormats.join()) &&
+      ((await tx.matchScore.count({ where: { matchId } })) ||
+        (await tx.matchMarket.count({ where: { matchId } })))
+    )
+      throw badRequest('赛事已有比分或竞猜盘口，无法修改每轮赛制');
+  }
+  if (custom) {
     if (format.minSignupRank && format.minSignupRank !== match.minSignupRank) {
       const signups = await tx.matchSignup.findMany({
         where: { matchId },
@@ -309,12 +320,6 @@ async function updateMatchFormat(
       )
         throw badRequest('已有报名选手低于新的最低段位，请先处理其报名');
     }
-    if (
-      (match.bo !== format.bo || match.roundFormats.join() !== format.roundFormats.join()) &&
-      ((await tx.matchScore.count({ where: { matchId } })) ||
-        (await tx.matchMarket.count({ where: { matchId } })))
-    )
-      throw badRequest('赛事已有比分或竞猜盘口，无法修改每轮赛制');
   }
   await tx.match.update({
     where: { id: matchId },
@@ -419,8 +424,8 @@ export async function finishPick(matchId: number, actorId?: number) {
     throw badRequest('只有待选人阶段的赛事才能开赛');
   // 六队 / 八队模式必须先把队伍和首发凑齐，否则赛程无法按轮次推进。
   const limit = matchTeamLimit(match.bo, match.customTeamCount);
-  const requiredTeams = match.bo === CUSTOM_FORMAT || limit === 6 || limit === 8 ? limit : null;
-  if (requiredTeams && match.bo !== CUSTOM_FORMAT) {
+  const strictLineup = match.bo === CUSTOM_FORMAT || match.bo === 'BO5';
+  if (limit && !strictLineup && (limit === 6 || limit === 8)) {
     const [teams, counts] = await Promise.all([
       prisma.team.findMany({ where: activeMatchTeamWhere(matchId), select: { id: true } }),
       prisma.matchSignup.groupBy({
@@ -431,16 +436,16 @@ export async function finishPick(matchId: number, actorId?: number) {
     ]);
     const countsByTeam = new Map(counts.map((row) => [row.teamId, row._count]));
     if (
-      teams.length !== requiredTeams ||
+      teams.length !== limit ||
       teams.some((team) => (countsByTeam.get(team.id) ?? 0) !== POSITIONS.length)
     ) {
       throw badRequest(
-        `${matchFormatLabel(match.bo)}需要正好 ${requiredTeams} 支队伍，且每队选满 ${POSITIONS.length} 名选手`,
+        `${matchFormatLabel(match.bo)}需要正好 ${limit} 支队伍，且每队选满 ${POSITIONS.length} 名选手`,
       );
     }
   }
   await prisma.$transaction(async (tx) => {
-    if (match.bo === CUSTOM_FORMAT) {
+    if (strictLineup) {
       await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
       const [teams, signups] = await Promise.all([
         tx.team.findMany({ where: activeMatchTeamWhere(matchId), select: { id: true } }),
@@ -450,7 +455,7 @@ export async function finishPick(matchId: number, actorId?: number) {
         }),
       ]);
       if (!isLineupReady({ ...match, status: 'CREATED' }, teams, signups))
-        throw badRequest(`自定义赛事需要正好 ${requiredTeams} 支队伍，每队五个分路均有正式选手`);
+        throw badRequest(`${match.bo}需要正好 ${limit} 支队伍，每队五个分路均有正式选手`);
     }
     const started = await tx.match.updateMany({
       where: {

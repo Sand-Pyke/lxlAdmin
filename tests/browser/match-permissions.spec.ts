@@ -144,6 +144,10 @@ test('custom tournament creation submits the selected roster size, round formats
   await expect(page.getByRole('option', { name: '八队模式', exact: true })).toHaveCount(1);
   await expect(page.getByText('八队模式2.0', { exact: true })).toHaveCount(0);
   await expect(page.getByText('BO1', { exact: true })).toHaveCount(0);
+  await page.getByRole('option', { name: 'BO5', exact: true }).click();
+  await expect(dialog.getByText('10 人（2 队），一轮决胜，先赢 3 局夺冠。')).toBeVisible();
+  await expect(dialog.getByLabel('正式参赛人数')).toHaveCount(0);
+  await dialog.getByLabel('赛制', { exact: true }).click();
   await page.getByText('自定义赛事', { exact: true }).click();
   await dialog.getByLabel('正式参赛人数').click();
   await page.getByText('30 人（6 队）', { exact: true }).click();

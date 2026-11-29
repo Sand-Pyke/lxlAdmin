@@ -201,7 +201,8 @@ export async function endRound(
   });
   const teamLimit = matchTeamLimit(match.bo, match.customTeamCount);
   const sixTeamMode = teamLimit === 6;
-  const fixedTeamCount = match.bo === CUSTOM_FORMAT || teamLimit === 6 || teamLimit === 8;
+  const fixedTeamCount =
+    match.bo === CUSTOM_FORMAT || teamLimit === 2 || teamLimit === 6 || teamLimit === 8;
   if (
     fixedTeamCount
       ? teams.length !== teamLimit

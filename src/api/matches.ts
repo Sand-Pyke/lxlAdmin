@@ -9,7 +9,7 @@ export function matchFormatLabel(bo: string) {
 }
 
 export const CUSTOM_FORMAT = '自定义赛事';
-export const BO_OPTIONS = ['BO3', SIX_TEAM_FORMAT, EIGHT_TEAM_FORMAT_V2, CUSTOM_FORMAT];
+export const BO_OPTIONS = ['BO3', 'BO5', SIX_TEAM_FORMAT, EIGHT_TEAM_FORMAT_V2, CUSTOM_FORMAT];
 export const CUSTOM_TEAM_COUNTS = [4, 6, 8];
 export const ROUND_FORMATS = ['BO1', 'BO3', 'BO5'];
 

@@ -119,7 +119,8 @@ export default function MatchManage() {
   const board = boardQuery.data;
   const canEditFormat = Boolean(
     board &&
-    (board.match.status === 'CREATED' || (isCoreAdmin && board.match.bo !== CUSTOM_FORMAT)),
+    (board.match.status === 'CREATED' ||
+      (isCoreAdmin && board.match.bo !== CUSTOM_FORMAT && board.match.bo !== 'BO5')),
   );
 
   const invalidate = useCallback(
@@ -602,6 +603,7 @@ export default function MatchManage() {
                   form={editForm}
                   legacyFormat={BO_OPTIONS.includes(board.match.bo) ? undefined : board.match.bo}
                   allowCustom={board.match.status === 'CREATED'}
+                  allowBo5={board.match.status === 'CREATED'}
                 />
               ) : (
                 <Form.Item label="赛制">

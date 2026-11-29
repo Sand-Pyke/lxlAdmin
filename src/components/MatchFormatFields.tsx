@@ -29,11 +29,13 @@ export function MatchFormatFields({
   form,
   legacyFormat,
   allowCustom = true,
+  allowBo5 = true,
   showSignupPassword = false,
 }: {
   form: FormInstance;
   legacyFormat?: string;
   allowCustom?: boolean;
+  allowBo5?: boolean;
   showSignupPassword?: boolean;
 }) {
   const bo = Form.useWatch('bo', form);
@@ -41,7 +43,12 @@ export function MatchFormatFields({
   const roundCount = teamCount === 4 ? 2 : 3;
   return (
     <>
-      <Form.Item name="bo" label="赛制" rules={[{ required: true }]}>
+      <Form.Item
+        name="bo"
+        label="赛制"
+        rules={[{ required: true }]}
+        extra={bo === 'BO5' ? '10 人（2 队），一轮决胜，先赢 3 局夺冠。' : undefined}
+      >
         <Select
           virtual={false}
           options={[
@@ -54,9 +61,9 @@ export function MatchFormatFields({
                   },
                 ]
               : []),
-            ...BO_OPTIONS.filter((value) => allowCustom || value !== CUSTOM_FORMAT).map(
-              (value) => ({ value, label: matchFormatLabel(value) }),
-            ),
+            ...BO_OPTIONS.filter(
+              (value) => (allowCustom || value !== CUSTOM_FORMAT) && (allowBo5 || value !== 'BO5'),
+            ).map((value) => ({ value, label: matchFormatLabel(value) })),
           ]}
         />
       </Form.Item>

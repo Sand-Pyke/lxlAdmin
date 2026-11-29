@@ -447,6 +447,51 @@ try {
     'PASS custom tournament validation, team capacity, round formats and six-team wildcard',
   );
 
+  const { id: bo5Id } = await post('/api/admin/match/create', cookies.admin, {
+    name: 'Regular BO5 fixture',
+    bo: 'BO5',
+  });
+  const startBo5 = `/api/admin/match/finish_pick/${bo5Id}`;
+  assert.equal(
+    (await call(startBo5, { method: 'POST', cookie: cookies.core, body: {} })).status,
+    400,
+  );
+  const { teams: bo5Teams } = await post(`/api/admin/pick/${bo5Id}/teams`, cookies.admin, {
+    names: ['BO5 Alpha', 'BO5 Beta'],
+  });
+  await db.matchSignup.createMany({
+    data: bo5Teams.flatMap((team, index) =>
+      positions.map((position, slot) => ({
+        matchId: bo5Id,
+        userId: players[index * positions.length + slot].id,
+        teamId: team.id,
+        mainPosition: position,
+        teamPosition: position,
+      })),
+    ),
+  });
+  await post(startBo5, cookies.core, {});
+  const bo5Score = {
+    matchId: bo5Id,
+    roundNo: 1,
+    teamOneId: bo5Teams[0].id,
+    teamTwoId: bo5Teams[1].id,
+    scoreOne: 3,
+    scoreTwo: 2,
+  };
+  const tooShort = await call('/api/admin/match/score', {
+    method: 'POST',
+    cookie: cookies.core,
+    body: { ...bo5Score, scoreOne: 2, scoreTwo: 1 },
+  });
+  assert.equal(tooShort.status, 400);
+  await post('/api/admin/match/score', cookies.core, bo5Score);
+  await post(`/api/admin/match/round/end/${bo5Id}`, cookies.core, { roundNo: 1 });
+  const finishedBo5 = await db.match.findUniqueOrThrow({ where: { id: bo5Id } });
+  assert.equal(finishedBo5.status, 'FINISHED');
+  assert.equal(finishedBo5.championTeamId, bo5Teams[0].id);
+  console.log('PASS regular BO5 creation, two-team lineup, score and championship');
+
   const { id: balancedId } = await post('/api/admin/match/create', cookies.admin, {
     name: 'Balanced draft fixture',
     bo: 'BO3',
