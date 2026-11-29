@@ -68,7 +68,6 @@
     "api/admin/team/create",
     "api/admin/team/delete/[id]",
     "api/admin/team/logo/upload",
-    "api/admin/team/move",
     "api/admin/team/reorder",
     "api/admin/teams/[id]",
     "api/admin/users/admin",
@@ -601,10 +600,6 @@
     {
       "path": "src/app/api/admin/team/logo/upload/route.ts",
       "sourceSha256": "ddc3dd436ca6176f3c3c44807e7849b1c364620f10a840c52894bd50b3b8c538"
-    },
-    {
-      "path": "src/app/api/admin/team/move/route.ts",
-      "sourceSha256": "a24a2e50f6f5d09b168e9ffa0efd272ceac9223c1ca6730c221c2e5b2c038c4f"
     },
     {
       "path": "src/app/api/admin/team/reorder/route.ts",

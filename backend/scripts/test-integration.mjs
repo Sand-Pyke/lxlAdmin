@@ -206,6 +206,14 @@ try {
     }
   }
   console.log('PASS administrator login, independent secure cookies and permission snapshots');
+  assert.equal(
+    (await call('/api/admin/team/move', {
+      method: 'POST',
+      cookie: cookies.core,
+      body: { signId: 1, direction: 'up' },
+    })).status,
+    404,
+  );
   await post('/api/admin/users/status', cookies.core, { userId: target.id, status: 'APPROVED' });
   const match = await post('/api/admin/match/create', cookies.admin, {
     name: 'Isolated migration fixture',

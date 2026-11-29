@@ -42,6 +42,7 @@ for (const role of ['core', 'reviewer', 'admin']) {
     await page.getByLabel('密码', { exact: true }).fill('fixture-only');
     await page.getByRole('button', { name: '登录', exact: true }).click();
     await expect(page.locator('.page-title')).toContainText(board.match.name);
+    await expect(page.getByRole('button', { name: '管理队伍', exact: true })).toHaveCount(0);
     const deleteButton = page.getByRole('button', { name: /删除赛事$/ });
     if (role !== 'admin') {
       await expect(deleteButton).toBeVisible();

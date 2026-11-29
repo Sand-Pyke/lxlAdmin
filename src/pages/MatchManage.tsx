@@ -1,4 +1,4 @@
-import { memo, useCallback, useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   Alert,
   App,
@@ -30,7 +30,6 @@ import {
   MatchFormatFields,
   type MatchFormatValues,
 } from '../components/MatchFormatFields';
-import { RosterPanel } from '../components/MatchRoster';
 import {
   BO_OPTIONS,
   BO_WINS,
@@ -54,8 +53,6 @@ import { can } from '../permissions/access';
 import { useViewer } from '../auth';
 import { QueryError, Refresh, Status, dateText, label } from '../components/shared';
 import { teamLogo } from '../data/draft-teams';
-
-const MatchRoster = memo(RosterPanel);
 
 type ScorePair = {
   teamOneId: number;
@@ -90,7 +87,6 @@ export default function MatchManage() {
   const statusGate = (disabled: boolean) => (isCoreAdmin ? false : disabled);
 
   const [statusOpen, setStatusOpen] = useState(false);
-  const [rosterOpen, setRosterOpen] = useState(false);
   const [statusValue, setStatusValue] = useState('CREATED');
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveValue, setLiveValue] = useState('');
@@ -517,11 +513,6 @@ export default function MatchManage() {
                     查看对阵
                   </Button>
                 ) : null}
-                {can(viewer, 'draft.control') && (
-                  <Button size="small" onClick={() => setRosterOpen((open) => !open)}>
-                    {rosterOpen ? '收起队伍管理' : '管理队伍'}
-                  </Button>
-                )}
                 <Typography.Text type="secondary" style={{ fontSize: 12 }}>
                   共 {board.match.team_count} 支队伍
                 </Typography.Text>
@@ -544,9 +535,6 @@ export default function MatchManage() {
               )}
             </Space>
           </Card>
-          {rosterOpen && can(viewer, 'draft.control') && (
-            <MatchRoster board={board} loading={boardQuery.isFetching} onReload={invalidate} />
-          )}
 
           <Modal
             title={`编辑赛事 · ${board.match.name}`}

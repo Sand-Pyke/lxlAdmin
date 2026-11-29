@@ -940,37 +940,6 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
   return { kind: 'ok' as const, draftOrderUpdated: Boolean(orders), draftPick };
 }
 
-/** 队内位置调换（up / down）。 */
-export async function moveSignup(signId: number, direction: 'up' | 'down', actorId?: number) {
-  const sign = await prisma.matchSignup.findUnique({ where: { id: signId } });
-  if (!sign || !sign.teamId) return { kind: 'not_in_team' as const };
-  const match = await prisma.match.findUnique({ where: { id: sign.matchId } });
-  if (!match) return { kind: 'match_not_found' as const };
-  if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
-    return { kind: 'match_started' as const };
-
-  const siblings = await prisma.matchSignup.findMany({
-    where: { teamId: sign.teamId },
-    orderBy: [{ positionOrder: 'asc' }, { id: 'asc' }],
-  });
-  const index = siblings.findIndex((row) => row.id === signId);
-  const target = direction === 'up' ? index - 1 : index + 1;
-  if (target < 0 || target >= siblings.length) return { kind: 'out_of_range' as const };
-
-  const other = siblings[target];
-  await prisma.$transaction([
-    prisma.matchSignup.update({
-      where: { id: sign.id },
-      data: { positionOrder: other.positionOrder },
-    }),
-    prisma.matchSignup.update({
-      where: { id: other.id },
-      data: { positionOrder: sign.positionOrder },
-    }),
-  ]);
-  return { kind: 'ok' as const };
-}
-
 /** 智能自动分人：只分配正式名额，保留选手分路并尽量平衡各队费用。 */
 export async function autoAssign(matchId: number, actorId?: number) {
   const match = await prisma.match.findUnique({ where: { id: matchId } });

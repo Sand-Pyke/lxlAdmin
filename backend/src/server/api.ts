@@ -126,8 +126,6 @@ const KIND_ERRORS: Record<string, { status: number; message: string }> = {
   team_full: { status: 400, message: '该队伍已有 5 名选手，不能继续分配' },
   not_ready: { status: 400, message: '请先完成每支队伍的 5 名选手编排，再调整对阵顺序' },
   invalid_position: { status: 400, message: '位置不正确' },
-  not_in_team: { status: 400, message: '该选手不在队伍中' },
-  out_of_range: { status: 400, message: '已经在队伍首位/末位了' },
   duplicate: { status: 400, message: '同名队伍已存在' },
   empty: { status: 400, message: '还没有可固化的对战（请先创建队伍或选取对战）' },
   no_score: { status: 400, message: '本轮还有对战未录入比分，请先录入全部对战结果' },
