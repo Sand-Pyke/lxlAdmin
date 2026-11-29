@@ -77,6 +77,7 @@ const JOB_TIMEOUT_MS = 15 * 60 * 1000;
 
 /** 服务端后台任务的阶段文案。 */
 const PHASE_TEXT: Record<string, string> = {
+  queued: '已提交发布，正在排队…',
   merging: '分片已上传完，正在合并…',
   transcoding: '正在转码优化视频，请稍候…',
   storing: '正在保存视频…',
@@ -108,6 +109,7 @@ async function uploadVideoInChunks(
   description: string,
   resumeUploadId: string | null,
   hooks: UploadHooks,
+  preferOss = true,
 ) {
   const initResponse = await fetch('/api/admin/videos/upload/init', {
     method: 'POST',
@@ -117,6 +119,7 @@ async function uploadVideoInChunks(
       size: file.size,
       chunkSize: CHUNK_SIZE,
       resumeUploadId,
+      preferOss,
     }),
   });
   const initData = await readJson(initResponse);
@@ -127,6 +130,10 @@ async function uploadVideoInChunks(
   const uploadId = String(initData.uploadId ?? '');
   const chunkSize = Number(initData.chunkSize) || CHUNK_SIZE;
   const chunkCount = Number(initData.chunkCount) || 0;
+  const partUrls = Array.isArray(initData.partUrls) && initData.partUrls.length === chunkCount &&
+    initData.partUrls.every((url): url is string => typeof url === 'string' && url.startsWith('https://'))
+    ? initData.partUrls
+    : null;
   if (!uploadId || chunkCount < 1) throw new Error('初始化上传失败');
   hooks.onUploadId?.(uploadId);
 
@@ -135,6 +142,9 @@ async function uploadVideoInChunks(
     `/api/admin/videos/upload/status?uploadId=${encodeURIComponent(uploadId)}`,
   );
   const statusData = await readJson(statusResponse);
+  if (!statusResponse.ok) {
+    throw new Error(String(statusData.error || statusData.msg || '读取上传进度失败'));
+  }
   const uploaded = new Set<number>(
     Array.isArray(statusData.uploaded) ? (statusData.uploaded as number[]) : [],
   );
@@ -148,18 +158,22 @@ async function uploadVideoInChunks(
     const end = Math.min(start + chunkSize, file.size);
     const blob = file.slice(start, end);
     for (let attempt = 0; attempt < CHUNK_RETRIES; attempt++) {
-      const response = await fetch(
-        `/api/admin/videos/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&index=${index}`,
-        { method: 'PUT', body: blob },
-      );
-      if (response.ok) {
+      try {
+        const response = partUrls
+          ? await fetch(partUrls[index], { method: 'PUT', body: blob, credentials: 'omit', redirect: 'error' })
+          : await fetch(
+              `/api/admin/videos/upload/chunk?uploadId=${encodeURIComponent(uploadId)}&index=${index}`,
+              { method: 'PUT', body: blob },
+            );
+        if (!response.ok) {
+          const errorData = partUrls ? {} : await readJson(response);
+          throw new Error(String(errorData.error || errorData.msg || `分片 ${index + 1} 上传失败`));
+        }
         uploaded.add(index);
         report();
         return;
-      }
-      const errorData = await readJson(response);
-      if (attempt === CHUNK_RETRIES - 1) {
-        throw new Error(String(errorData.error || errorData.msg || `分片 ${index + 1} 上传失败`));
+      } catch (error) {
+        if (attempt === CHUNK_RETRIES - 1) throw error;
       }
     }
   };
@@ -168,15 +182,32 @@ async function uploadVideoInChunks(
   const pending = Array.from({ length: chunkCount }, (_, index) => index).filter(
     (index) => !uploaded.has(index),
   );
+  // 首个直传分片验证浏览器与 OSS 的连接，失败时回退，不丢弃已经上传的分片。
+  if (partUrls && uploaded.size === 0 && pending.length) {
+    try {
+      await uploadChunk(pending[0]);
+    } catch {
+      return uploadVideoInChunks(file, title, description, uploadId, hooks, false);
+    }
+    pending.shift();
+  }
   let cursor = 0;
-  await Promise.all(
+  let failed = false;
+  const results = await Promise.allSettled(
     Array.from({ length: Math.min(CHUNK_CONCURRENCY, pending.length) }, async () => {
-      while (cursor < pending.length) {
+      while (!failed && cursor < pending.length) {
         const index = pending[cursor++];
-        await uploadChunk(index);
+        try {
+          await uploadChunk(index);
+        } catch (error) {
+          failed = true;
+          throw error;
+        }
       }
     }),
   );
+  const failure = results.find((result) => result.status === 'rejected');
+  if (failure) throw failure.reason;
   report();
 
   hooks.onPhase?.('merging');
@@ -344,6 +375,10 @@ export default function Videos() {
   }, [hasMore, loading, loadMore]);
 
   function openUpload() {
+    if (pending && progress !== null) {
+      setUploadOpen(true);
+      return;
+    }
     setFile(null);
     setProgress(null);
     setPhase(null);
@@ -416,10 +451,10 @@ export default function Videos() {
             type="primary"
             size="small"
             icon={<PlusOutlined />}
-            disabled={pending}
+            disabled={pending && progress === null}
             onClick={openUpload}
           >
-            上传视频
+            {pending && progress !== null ? '查看上传进度' : '上传视频'}
           </Button>
         ) : null
       }

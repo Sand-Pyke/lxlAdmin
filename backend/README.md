@@ -59,6 +59,12 @@ https://8.133.23.125（lxladmin.cn 已配置，公网目前被未备案提示拦
 
 FFMPEG_PATH 指向 `/opt/lxl-ffmpeg/ffmpeg`。宿主机部署使用原应用容器中已安装的 Debian FFmpeg 及其依赖和独立加载器，未替换宿主机库。`deploy/export-ffmpeg-runtime.py` 和 wrapper 记录打包方式；更新时应跟随受维护的软件包版本并重新验证转码。Docker 方式直接安装 Alpine ffmpeg。
 
+## 视频上传与转码
+
+后台支持浏览器分片直传 OSS。先在 Bucket 的跨域规则中给管理站的确切 HTTPS Origin 放行 `PUT`，然后在管理 API 设置 `VIDEO_OSS_DIRECT_UPLOAD=1`。浏览器只收到绑定分片序号、字节数及有效期的签名链接，原片写入私有的 `videos/.incoming/` 前缀。若设置了 `OSS_PREFIX`，该目录位于此前缀下。首个直传分片失败时，页面可回退到管理 API 上传。
+
+发布任务保存在 `UPLOAD_DIR/videos/.tmp`，单个管理 API 实例一次处理一条视频。重启会恢复已提交的任务，因此部署时要挂载同一个持久化目录，并保持这个目录只有一个管理 API 实例负责处理任务。可为 OSS 原片前缀设置生命周期规则，清理过期原片及未完成的分片上传。
+
 ## 后续发布
 
 前端修改在根目录构建后上传 dist 内容；后端修改上传源码后在 Linux 构建。密钥只留在服务器配置中，构建不需要生产数据库连接。

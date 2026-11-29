@@ -3,6 +3,8 @@ import { execFile } from 'node:child_process';
 import { createReadStream, createWriteStream } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pipeline } from 'node:stream/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { prisma } from '@/lib/prisma';
 import { ApiError, badRequest, notFound } from '@/server/api';
@@ -12,6 +14,14 @@ import {
   putStoredObjectFromFile,
   uploadDir,
 } from '@/server/uploads';
+import {
+  createVideoSource,
+  discardVideoSource,
+  downloadVideoSource,
+  inspectVideoSource,
+  signVideoParts,
+  type VideoSource,
+} from '@/server/video-source';
 
 /**
  * 视频内容模块（最小可用版）：仅管理员上传比赛集锦等官方内容，
@@ -67,7 +77,7 @@ const ffmpegBin = () => process.env.FFMPEG_PATH?.trim() || 'ffmpeg';
 /**
  * 把任意 mp4/webm 重编码成网页友好的 mp4：
  * H.264 + yuv420p + AAC + faststart（moov 前置秒开）+ 30fps 恒定帧率 + 1080p 封顶。
- * 输出码率由 CRF 23 控制，通常远小于录屏/游戏录像原片，弱网下也能流畅播放。
+ * CRF 23 控制画质，并限制高运动画面的码率峰值，降低播放时的带宽需求。
  */
 export async function transcodeToWebMp4(inputPath: string, outputPath: string) {
   await execFileAsync(ffmpegBin(), [
@@ -83,6 +93,10 @@ export async function transcodeToWebMp4(inputPath: string, outputPath: string) {
     'veryfast',
     '-crf',
     '23',
+    '-maxrate',
+    '6M',
+    '-bufsize',
+    '12M',
     '-pix_fmt',
     'yuv420p',
     '-r',
@@ -96,7 +110,7 @@ export async function transcodeToWebMp4(inputPath: string, outputPath: string) {
     '-movflags',
     '+faststart',
     outputPath,
-  ]);
+  ], { timeout: 30 * 60 * 1000 });
 }
 
 const VIDEO_PAGE_SIZE = 12;
@@ -183,10 +197,12 @@ type UploadSession = {
   ext: string;
   mimeType: string;
   createdAt: number;
+  adminId?: number;
+  source?: VideoSource;
 };
 
 /** 发布流水线的阶段：前端据此显示进度文案，done/error 为终态。 */
-type JobPhase = 'merging' | 'transcoding' | 'storing' | 'done' | 'error';
+type JobPhase = 'queued' | 'merging' | 'transcoding' | 'storing' | 'done' | 'error';
 
 type UploadJob = {
   phase: JobPhase;
@@ -194,10 +210,12 @@ type UploadJob = {
   error?: string;
   /** 发布成功后的视频信息。 */
   video?: ReturnType<typeof toDto>;
+  publication?: { title: string; description: string };
+  reupload?: boolean;
   updatedAt: number;
 };
 
-const JOB_PHASES: readonly JobPhase[] = ['merging', 'transcoding', 'storing', 'done', 'error'];
+const JOB_PHASES: readonly JobPhase[] = ['queued', 'merging', 'transcoding', 'storing', 'done', 'error'];
 
 function videoTmpRoot() {
   return path.join(uploadDir('videos'), '.tmp');
@@ -224,6 +242,10 @@ function expectedChunkSize(session: UploadSession, index: number) {
   return Math.min(session.chunkSize, session.size - start);
 }
 
+function chunkSizes(session: UploadSession) {
+  return Array.from({ length: session.chunkCount }, (_, index) => expectedChunkSize(session, index));
+}
+
 async function readSession(uploadId: string): Promise<UploadSession | null> {
   if (!UPLOAD_ID.test(uploadId)) return null;
   try {
@@ -244,6 +266,11 @@ async function readSession(uploadId: string): Promise<UploadSession | null> {
   }
 }
 
+async function ownedSession(uploadId: unknown, adminId: number) {
+  const session = await readSession(asText(uploadId));
+  return session && (session.adminId === undefined || session.adminId === adminId) ? session : null;
+}
+
 /** 读取后台发布任务状态；文件不存在或内容异常时返回 null。 */
 async function readJob(uploadId: string): Promise<UploadJob | null> {
   if (!UPLOAD_ID.test(uploadId)) return null;
@@ -255,11 +282,32 @@ async function readJob(uploadId: string): Promise<UploadJob | null> {
   }
 }
 
-/** 写入任务状态：只用于给前端展示，写失败不抛错、也不影响发布流程。 */
 async function writeJob(uploadId: string, job: Omit<UploadJob, 'updatedAt'>) {
-  const payload = JSON.stringify({ ...job, updatedAt: Date.now() });
-  await mkdir(sessionDir(uploadId), { recursive: true }).catch(() => undefined);
-  await writeFile(jobFile(uploadId), payload, 'utf8').catch(() => undefined);
+  const current = { ...job, updatedAt: Date.now() };
+  const target = jobFile(uploadId);
+  const temporary = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await writeFile(temporary, JSON.stringify(current), 'utf8');
+    await replaceUploadFile(temporary, target);
+  } finally {
+    await rm(temporary, { force: true }).catch(() => undefined);
+  }
+  return current;
+}
+
+async function replaceUploadFile(temporary: string, target: string) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await rename(temporary, target);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (process.platform !== 'win32' || (code !== 'EPERM' && code !== 'EBUSY') || attempt === 4) {
+        throw error;
+      }
+      await delay(25 * (attempt + 1));
+    }
+  }
 }
 
 /** 清理过期未完成的分片会话，避免残留占用磁盘（失败静默，不影响主流程）。 */
@@ -273,7 +321,15 @@ async function sweepStaleSessions() {
       const dir = path.join(root, name);
       const info = await stat(dir).catch(() => null);
       if (info && now - info.mtimeMs > SESSION_TTL_MS) {
-        await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+        const job = await readJob(name);
+        if (job?.publication && job.phase !== 'done' && job.phase !== 'error') return;
+        const session = await readSession(name);
+        try {
+          if (session?.source) await discardVideoSource(session.source);
+          await rm(dir, { recursive: true, force: true });
+        } catch (error) {
+          console.error('[video] expired upload cleanup failed', name, error instanceof Error ? error.name : error);
+        }
       }
     }),
   );
@@ -286,10 +342,12 @@ async function sweepStaleSessions() {
  * 前端随后按 /status 里已存在的分片跳过重传。
  */
 export async function initVideoUpload(
+  adminId: number,
   filename: unknown,
   size: unknown,
   chunkSize?: unknown,
   resumeUploadId?: unknown,
+  preferOss?: unknown,
 ) {
   const name = asText(filename);
   if (!name) throw badRequest('请选择视频文件');
@@ -302,22 +360,23 @@ export async function initVideoUpload(
   }
   const resume = asText(resumeUploadId);
   if (resume) {
-    const session = await readSession(resume);
+    const session = await ownedSession(resume, adminId);
     const job = session ? await readJob(session.uploadId) : null;
     const reusable =
-      session && session.filename === name && session.size === sizeNum && job?.phase !== 'done';
+      session && session.filename === name && session.size === sizeNum && !job?.reupload &&
+      (preferOss !== false || !session.source || (job && job.phase !== 'error'));
     if (reusable) {
-      return {
-        uploadId: session.uploadId,
-        chunkSize: session.chunkSize,
-        chunkCount: session.chunkCount,
-      };
+      return uploadInstructions(session, Boolean(job && job.phase !== 'error'));
+    }
+    if (session?.source && !job && preferOss === false) {
+      await discardVideoSource(session.source).catch(() => undefined);
     }
   }
 
   const requested = Number(chunkSize);
+  const direct = preferOss === true && process.env.VIDEO_OSS_DIRECT_UPLOAD === '1';
   const chunk =
-    Number.isInteger(requested) && requested >= 1 && requested <= MAX_CHUNK_SIZE
+    Number.isInteger(requested) && requested >= (direct ? 1024 * 1024 : 1) && requested <= MAX_CHUNK_SIZE
       ? requested
       : DEFAULT_CHUNK_SIZE;
   const uploadId = randomBytes(16).toString('hex');
@@ -333,18 +392,47 @@ export async function initVideoUpload(
     ext,
     mimeType,
     createdAt: Date.now(),
+    adminId,
   };
   const dir = sessionDir(uploadId);
   await mkdir(dir, { recursive: true });
-  await writeFile(sessionFile(uploadId), JSON.stringify(session), 'utf8');
+  let instructions;
+  try {
+    if (direct) {
+      try {
+        session.source = await createVideoSource(uploadId);
+        instructions = await uploadInstructions(session);
+      } catch (error) {
+        if (session.source) await discardVideoSource(session.source).catch(() => undefined);
+        delete session.source;
+        console.error('[video] OSS upload initialization failed', error instanceof Error ? error.name : error);
+      }
+    }
+    await writeFile(sessionFile(uploadId), JSON.stringify(session), 'utf8');
+  } catch (error) {
+    if (session.source) await discardVideoSource(session.source).catch(() => undefined);
+    throw error;
+  }
   void sweepStaleSessions();
-  return { uploadId, chunkSize: chunk, chunkCount: session.chunkCount };
+  return instructions ?? uploadInstructions(session);
+}
+
+async function uploadInstructions(session: UploadSession, submitted = false) {
+  return {
+    uploadId: session.uploadId,
+    chunkSize: session.chunkSize,
+    chunkCount: session.chunkCount,
+    ...(session.source && !submitted
+      ? { partUrls: await signVideoParts(session.source, chunkSizes(session)) }
+      : {}),
+  };
 }
 
 /** 上传单个分片：字节数必须与预期一致，先写临时文件再原子改名。 */
-export async function uploadVideoChunk(uploadId: unknown, index: unknown, data: ArrayBuffer) {
-  const session = await readSession(asText(uploadId));
+export async function uploadVideoChunk(adminId: number, uploadId: unknown, index: unknown, data: ArrayBuffer) {
+  const session = await ownedSession(uploadId, adminId);
   if (!session) throw badRequest('上传会话不存在或已过期，请重新上传');
+  if (session.source) throw badRequest('请使用 OSS 上传分片');
   const chunkIndex = Number(index);
   if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || chunkIndex >= session.chunkCount) {
     throw badRequest('分片序号无效');
@@ -354,52 +442,128 @@ export async function uploadVideoChunk(uploadId: unknown, index: unknown, data: 
     throw badRequest(`分片大小不正确（应为 ${expected} 字节）`);
   }
   const target = partFile(session.uploadId, chunkIndex);
-  const temp = `${target}.tmp`;
-  await writeFile(temp, Buffer.from(data));
-  await rename(temp, target);
+  const temp = `${target}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    await writeFile(temp, Buffer.from(data));
+    await replaceUploadFile(temp, target);
+  } finally {
+    await rm(temp, { force: true }).catch(() => undefined);
+  }
   return { index: chunkIndex, uploaded: data.byteLength };
 }
 
 /** 查询已上传的分片序号，供前端断点续传时跳过。 */
-export async function videoUploadStatus(uploadId: unknown) {
-  const session = await readSession(asText(uploadId));
+export async function videoUploadStatus(adminId: number, uploadId: unknown) {
+  const session = await ownedSession(uploadId, adminId);
   if (!session) throw badRequest('上传会话不存在或已过期，请重新上传');
+  const job = await readJob(session.uploadId);
+  const uploaded = job?.reupload ? [] : job && job.phase !== 'error'
+    ? Array.from({ length: session.chunkCount }, (_, index) => index)
+    : await uploadedParts(session);
+  return { chunkCount: session.chunkCount, uploaded, job };
+}
+
+async function uploadedParts(session: UploadSession) {
+  if (session.source) {
+    const sizes = chunkSizes(session);
+    const state = await inspectVideoSource(session.source, session.size, sizes);
+    return state.complete ? sizes.map((_, index) => index) : state.parts.map(({ number }) => number - 1);
+  }
   const uploaded: number[] = [];
   for (let index = 0; index < session.chunkCount; index++) {
     const info = await stat(partFile(session.uploadId, index)).catch(() => null);
     if (info && info.size === expectedChunkSize(session, index)) uploaded.push(index);
   }
-  return { chunkCount: session.chunkCount, uploaded, job: await readJob(session.uploadId) };
+  return uploaded;
 }
 
-/** 正在处理中的上传会话（进程内去重，避免同一个 uploadId 被并发触发多次转码）。 */
-const runningJobs = new Set<string>();
+type Publication = NonNullable<UploadJob['publication']>;
+type VideoQueue = {
+  pending: Map<string, { session: UploadSession; publication: Publication }>;
+  submitting: Map<string, Promise<UploadJob>>;
+  active: string | null;
+  recovering?: Promise<void>;
+};
+const runtime = globalThis as typeof globalThis & { lxlVideoQueue?: VideoQueue };
+const queue: VideoQueue = (runtime.lxlVideoQueue ??= {
+  pending: new Map(),
+  submitting: new Map(),
+  active: null,
+});
+
+async function drainVideoQueue() {
+  if (queue.active) return;
+  for (const [id, { session, publication }] of queue.pending) {
+    queue.active = id;
+    queue.pending.delete(id);
+    try {
+      await publishVideo(session, publication);
+    } catch (error) {
+      console.error('[video] job state write failed', id, error instanceof Error ? error.name : error);
+    } finally {
+      queue.active = null;
+    }
+  }
+}
+
+export function recoverVideoQueue() {
+  return (queue.recovering ??= (async () => {
+    const ids = await readdir(videoTmpRoot(), { withFileTypes: true }).catch(() => []);
+    const recoverable: { session: UploadSession; publication: Publication; updatedAt: number }[] = [];
+    for (const entry of ids) {
+      if (!entry.isDirectory() || !UPLOAD_ID.test(entry.name)) continue;
+      const [session, job] = await Promise.all([readSession(entry.name), readJob(entry.name)]);
+      if (session && job?.publication && job.phase !== 'done' && job.phase !== 'error') {
+        recoverable.push({ session, publication: job.publication, updatedAt: job.updatedAt });
+      }
+    }
+    for (const { session, publication } of recoverable.sort((a, b) => a.updatedAt - b.updatedAt)) {
+      queue.pending.set(session.uploadId, { session, publication });
+    }
+    void drainVideoQueue();
+    void sweepStaleSessions();
+  })());
+}
 
 /** 后台发布任务：拼分片 → 校验文件头 → 转码 → 写入存储（OSS 或本地磁盘）→ 落库。 */
-async function publishVideo(session: UploadSession, title: string, description: string) {
+async function publishVideo(session: UploadSession, publication: Publication) {
   const dir = sessionDir(session.uploadId);
   // 中间产物放在会话目录里：与视频数据目录同盘，成功后直接改名落地。
   const rawPath = path.join(dir, 'source.raw');
   const outputPath = path.join(dir, session.objectName);
+  const objectKey = `videos/${session.objectName}`;
+  let reupload = false;
   try {
-    await mergeParts(session, rawPath);
+    const existing = await prisma.video.findUnique({ where: { objectKey } });
+    if (existing) {
+      await writeJob(session.uploadId, { phase: 'done', video: toDto(existing) });
+      await clearUploadSource(session);
+      return;
+    }
+    await writeJob(session.uploadId, { phase: 'merging', publication });
+    if (session.source) {
+      await downloadVideoSource(session.source, session.size, chunkSizes(session), rawPath);
+    } else {
+      await mergeParts(session, rawPath);
+    }
     // 只读前 16 字节校验真实文件头，避免为校验把整段读进内存。
     if (!isRealVideo(await readHead(rawPath), session.ext)) {
       // 拼出来的文件不是视频：分片内容不可信，清掉让重试时重新上传。
-      await clearParts(session);
-      throw new Error('文件不是有效的 mp4/webm 视频');
+      reupload = true;
+      await clearUploadSource(session);
+      throw badRequest('文件不是有效的 mp4/webm 视频');
     }
 
     // 统一转码成网页友好的 mp4（H.264 + faststart + 恒定帧率 + 1080p 封顶），解决卡顿与起播慢。
-    await writeJob(session.uploadId, { phase: 'transcoding' });
+    await writeJob(session.uploadId, { phase: 'transcoding', publication });
     try {
       await transcodeToWebMp4(rawPath, outputPath);
     } catch {
-      throw new Error('视频转码失败，请确认文件完整后重试');
+      throw new ApiError(422, '视频转码失败，请确认文件完整后重试');
     }
     await rm(rawPath, { force: true }).catch(() => undefined);
 
-    await writeJob(session.uploadId, { phase: 'storing' });
+    await writeJob(session.uploadId, { phase: 'storing', publication });
     const size = await putStoredObjectFromFile(
       'videos',
       session.objectName,
@@ -409,49 +573,39 @@ async function publishVideo(session: UploadSession, title: string, description: 
 
     const video = await prisma.video.create({
       data: {
-        title: title.slice(0, 100),
-        description: description || null,
-        objectKey: `videos/${session.objectName}`,
+        title: publication.title,
+        description: publication.description || null,
+        objectKey,
         mimeType: 'video/mp4',
         size,
       },
     });
     await writeJob(session.uploadId, { phase: 'done', video: toDto(video) });
-    await clearParts(session);
+    await clearUploadSource(session);
   } catch (error) {
+    console.error('[video] publication failed', session.uploadId, {
+      name: error instanceof Error ? error.name : undefined,
+      code: error && typeof error === 'object' && 'code' in error ? error.code : undefined,
+    });
     // 失败时保留分片：用同一个 uploadId 重试即可，不必重传几百兆。
     await rm(rawPath, { force: true }).catch(() => undefined);
     await rm(outputPath, { force: true }).catch(() => undefined);
     await writeJob(session.uploadId, {
       phase: 'error',
-      error: error instanceof Error ? error.message : '视频处理失败，请重试',
+      error: error instanceof ApiError ? error.message : '视频处理失败，请重试',
+      reupload,
     });
   }
 }
 
 /** 按分片序号顺序流式拼接成原始文件（不整段读进内存）。 */
 async function mergeParts(session: UploadSession, targetPath: string) {
-  await new Promise<void>((resolve, reject) => {
-    const output = createWriteStream(targetPath, { flags: 'w' });
-    output.on('finish', resolve);
-    output.on('error', reject);
-    void (async () => {
-      try {
-        for (let index = 0; index < session.chunkCount; index++) {
-          await new Promise<void>((done, fail) => {
-            const input = createReadStream(partFile(session.uploadId, index));
-            input.on('error', fail);
-            input.on('end', done);
-            input.pipe(output, { end: false });
-          });
-        }
-        output.end();
-      } catch (error) {
-        output.destroy();
-        reject(error);
-      }
-    })();
-  });
+  async function* parts() {
+    for (let index = 0; index < session.chunkCount; index++) {
+      yield* createReadStream(partFile(session.uploadId, index));
+    }
+  }
+  await pipeline(parts(), createWriteStream(targetPath, { mode: 0o600 }));
 }
 
 /** 读文件头若干字节，用于校验真实格式而不是只看扩展名。 */
@@ -474,14 +628,21 @@ async function clearParts(session: UploadSession) {
   );
 }
 
+async function clearUploadSource(session: UploadSession) {
+  if (!session.source) return clearParts(session);
+  await discardVideoSource(session.source).catch((error: unknown) =>
+    console.error('[video] source cleanup failed', session.uploadId, error instanceof Error ? error.name : error),
+  );
+}
+
 /**
  * 提交发布：只校验分片是否齐全，然后启动后台任务并立即返回。
  *
  * 合并 + 转码一个 200MB 的视频可能要几分钟，放在请求里会被反向代理的读超时打断
  * （表现为「进度卡住后报上传失败」），所以转码放进后台，前端改用 /status 轮询。
  */
-export async function completeVideoUpload(uploadId: unknown, title: unknown, description: unknown) {
-  const session = await readSession(asText(uploadId));
+export async function completeVideoUpload(adminId: number, uploadId: unknown, title: unknown, description: unknown) {
+  const session = await ownedSession(uploadId, adminId);
   if (!session) throw badRequest('上传会话不存在或已过期，请重新上传');
   const name = asText(title);
   if (!name) throw badRequest('标题不能为空');
@@ -489,26 +650,34 @@ export async function completeVideoUpload(uploadId: unknown, title: unknown, des
   const desc = asText(description);
   if (desc.length > 500) throw badRequest('简介不能超过 500 个字');
 
-  // 已经在处理或已经发布成功时直接回当前状态，不重复启动任务。
-  const existing = await readJob(session.uploadId);
-  if (existing?.phase === 'done') return { uploadId: session.uploadId, job: existing };
-  if (existing && existing.phase !== 'error') return { uploadId: session.uploadId, job: existing };
-
-  for (let index = 0; index < session.chunkCount; index++) {
-    const info = await stat(partFile(session.uploadId, index)).catch(() => null);
-    if (!info || info.size !== expectedChunkSize(session, index)) {
-      throw badRequest(`分片 ${index + 1}/${session.chunkCount} 缺失，请重新上传`);
-    }
+  await recoverVideoQueue();
+  const id = session.uploadId;
+  let submission = queue.submitting.get(id);
+  if (!submission) {
+    submission = submitVideoPublication(session, { title: name, description: desc });
+    queue.submitting.set(id, submission);
   }
-
-  if (!runningJobs.has(session.uploadId)) {
-    runningJobs.add(session.uploadId);
-    await writeJob(session.uploadId, { phase: 'merging' });
-    void publishVideo(session, name, desc).finally(() => runningJobs.delete(session.uploadId));
+  try {
+    return { uploadId: id, job: await submission };
+  } finally {
+    if (queue.submitting.get(id) === submission) queue.submitting.delete(id);
   }
-  const job = await readJob(session.uploadId);
-  return {
-    uploadId: session.uploadId,
-    job: job ?? { phase: 'merging' as const, updatedAt: Date.now() },
-  };
+}
+
+async function submitVideoPublication(session: UploadSession, publication: Publication) {
+  const id = session.uploadId;
+  const existing = await readJob(id);
+  if (existing?.phase === 'done' || (existing && existing.phase !== 'error' && existing.publication)) {
+    return existing;
+  }
+  if (existing?.reupload) throw badRequest('请重新上传视频');
+  const uploaded = new Set(await uploadedParts(session));
+  const missing = chunkSizes(session).findIndex((_, index) => !uploaded.has(index));
+  if (missing !== -1) {
+    throw badRequest(`分片 ${missing + 1}/${session.chunkCount} 缺失，请重新上传`);
+  }
+  const job = await writeJob(id, { phase: 'queued', publication });
+  queue.pending.set(id, { session, publication });
+  void drainVideoQueue();
+  return job;
 }

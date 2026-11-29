@@ -73,27 +73,27 @@ let oss: OSS | null = null;
 const objectChecks = new Map<string, { expires: number; result: Promise<boolean> }>();
 
 /** 惰性创建 OSS 客户端；未配置时返回 null（回退本地磁盘）。 */
-export function ossClient() {
+export function createOssClient(publicEndpoint = false) {
   if (!ossEnabled()) return null;
-  if (!oss) {
-    // OSS_ENDPOINT 可选：填了就覆盖默认公网域名（内网 endpoint、自定义域名）。
-    const endpoint = ossEndpoint();
-    oss = new OSS({
-      region: process.env.OSS_REGION!,
-      bucket: process.env.OSS_BUCKET!,
-      accessKeyId: process.env.OSS_ACCESS_KEY_ID!,
-      accessKeySecret: process.env.OSS_ACCESS_KEY_SECRET!,
-      secure: true,
-      timeout: 120_000,
-      retryMax: 3,
-      ...(endpoint ? { endpoint } : {}),
-    });
-  }
-  return oss;
+  const endpoint = publicEndpoint ? undefined : ossEndpoint();
+  return new OSS({
+    region: process.env.OSS_REGION!,
+    bucket: process.env.OSS_BUCKET!,
+    accessKeyId: process.env.OSS_ACCESS_KEY_ID!,
+    accessKeySecret: process.env.OSS_ACCESS_KEY_SECRET!,
+    secure: true,
+    timeout: 120_000,
+    retryMax: 3,
+    ...(endpoint ? { endpoint } : {}),
+  });
+}
+
+export function ossClient() {
+  return (oss ??= createOssClient());
 }
 
 /** OSS 对象 Key：可选 OSS_PREFIX 前缀 + `<kind>/<文件名>`。 */
-function ossKey(kind: UploadKind, name: string) {
+export function ossKey(kind: UploadKind, name: string) {
   const prefix = process.env.OSS_PREFIX?.replace(/^\/+|\/+$/g, '') ?? '';
   return prefix ? `${prefix}/${kind}/${name}` : `${kind}/${name}`;
 }
