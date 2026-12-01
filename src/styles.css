@@ -318,9 +318,25 @@ a:focus-visible {
 .table-card .table-toolbar {
   flex: none;
 }
-.table-card .ant-table-wrapper {
+/* Filters and pagination take their natural height. Only the table rows use the remaining space. */
+.table-card .ant-table-wrapper,
+.table-card .ant-table-wrapper > .ant-spin,
+.table-card .ant-table-wrapper :is(.ant-spin-container, .ant-table, .ant-table-container) {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+.table-card :is(.ant-table-header, .ant-table-pagination) {
+  flex-shrink: 0;
+}
+.table-card .ant-table-body {
   flex: 1;
   min-height: 0;
+}
+.table-card .ant-table-wrapper .ant-table-pagination {
+  flex-wrap: wrap;
+  row-gap: 6px;
 }
 .content-card .ant-table {
   font-size: 14px;
@@ -708,6 +724,9 @@ a:focus-visible {
   }
 }
 @media (max-width: 760px) {
+  .table-card .ant-table-wrapper .ant-table-pagination {
+    justify-content: center;
+  }
   .sidebar {
     display: none;
   }

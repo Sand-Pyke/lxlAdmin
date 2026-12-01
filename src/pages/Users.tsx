@@ -177,6 +177,7 @@ export default function Users() {
               pageSize,
               total: query.data?.total || 0,
               showSizeChanger: true,
+              showLessItems: compact,
               showTotal: (total) => `共 ${total} 位可管理用户`,
               onChange: (next, size) => {
                 setPage(next);

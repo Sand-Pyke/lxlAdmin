@@ -24,7 +24,7 @@ export function PageTitle({
     </div>
   );
 }
-export const tableScrollY = 'calc(100vh - 320px)';
+export const tableScrollY = '100%';
 export function QueryError({ error, retry }: { error: Error | null; retry: () => unknown }) {
   return error ? (
     <Alert

@@ -23,28 +23,6 @@
 .market-date {
   width: 205px;
 }
-.markets-table > .ant-spin,
-.markets-table .ant-spin-container,
-.markets-table .ant-table-container {
-  height: 100%;
-}
-.markets-table .ant-spin-container,
-.markets-table .ant-table-container {
-  display: flex;
-  flex-direction: column;
-}
-.markets-table .ant-table,
-.markets-table .ant-table-body {
-  flex: 1;
-  min-height: 0;
-}
-.markets-table .ant-table {
-  overflow: hidden;
-}
-.markets-table .ant-table-header,
-.markets-table .ant-pagination {
-  flex-shrink: 0;
-}
 @media (max-width: 600px) {
   .market-open-fields {
     grid-template-columns: minmax(0, 1fr);
