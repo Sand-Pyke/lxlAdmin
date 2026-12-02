@@ -12,7 +12,8 @@ import {
   isDynamicBackground,
   isValidDynamicBackground,
 } from '@/lib/dynamic-backgrounds';
-import { canClaimItem, claimEligibilityText } from '@/lib/shop-categories';
+import { findShopFont } from '@/lib/shop-fonts';
+import { canClaimItem, claimEligibilityText, SHOP_CATEGORIES } from '@/lib/shop-categories';
 import { FEE_CARD_CODE, FEE_CARD_EFFECT, FEE_CARD_PURCHASE_CAP } from '@/lib/fee-reduction';
 import { NAMEPLATES, NAMEPLATE_STYLES, nameplateImage, nameplateValue } from '@/lib/nameplates';
 import { findAvatarFrame } from '@/lib/avatar-frames';
@@ -753,6 +754,14 @@ function categoryEffect(
   const value = (effectValue ?? '').trim();
   const iconImage = icon && (icon.startsWith('http') || icon.startsWith('/')) ? icon : '';
   switch (category) {
+    case 'FONT': {
+      const font = findShopFont(value);
+      if (!font) throw badRequest('字体样式无效');
+      return {
+        effectType: 'DECORATION',
+        effectJson: JSON.stringify({ type: 'font', value: font.value }),
+      };
+    }
     case 'NAMEPLATE': {
       const plate = value === 'custom' ? iconImage : value || 'champion';
       if (!nameplateImage(plate)) throw badRequest('铭牌请选择内置样式，或上传自定义横幅图片');
@@ -813,10 +822,7 @@ function assertFreePriceAllowed(price: number, min: number | null, max: number |
 /** 管理员：新建商品（分类/图标/名称/价格/时长/描述/效果值）。 */
 export async function adminCreateShopItem(body: Record<string, unknown>) {
   const category = String(body.category ?? 'ITEM_CARD');
-  if (
-    !['AVATAR_FRAME', 'TITLE', 'NAMEPLATE', 'BACKGROUND', 'THEME', 'ITEM_CARD'].includes(category)
-  )
-    throw badRequest('分类无效');
+  if (!SHOP_CATEGORIES.some((entry) => entry.value === category)) throw badRequest('分类无效');
 
   const name = String(body.name ?? '').trim();
   if (!name) throw badRequest('请填写商品名称');
@@ -907,16 +913,18 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
   let category = existing.category;
   if (body.category !== undefined) {
     category = String(body.category);
-    if (
-      !['AVATAR_FRAME', 'TITLE', 'NAMEPLATE', 'BACKGROUND', 'THEME', 'ITEM_CARD'].includes(category)
-    )
-      throw badRequest('分类无效');
+    if (!SHOP_CATEGORIES.some((entry) => entry.value === category)) throw badRequest('分类无效');
+    if (category !== existing.category && [category, existing.category].includes('FONT'))
+      throw badRequest('不能更改字体商品的分类');
     data.category = category;
   }
   let icon: string | undefined;
   if (body.icon !== undefined) {
     icon = String(body.icon);
     data.icon = icon;
+  }
+  if (category === 'FONT' && body.effectValue !== undefined) {
+    Object.assign(data, categoryEffect(category, existing.name, String(body.effectValue)));
   }
   if (category === 'NAMEPLATE') {
     const previousStyle = NAMEPLATE_STYLES.some((plate) => plate.value === existingEffect.value)

@@ -1,3 +1,4 @@
+import { findShopFont } from './shop-fonts.ts';
 import type { ShopItem } from './types';
 import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
 import { NAMEPLATE_STYLES } from '../data/nameplates.ts';
@@ -7,6 +8,7 @@ export const SHOP_CATEGORIES = [
   { value: 'TITLE', label: '称号' },
   { value: 'NAMEPLATE', label: '铭牌' },
   { value: 'BACKGROUND', label: '背景' },
+  { value: 'FONT', label: '字体' },
   { value: 'ITEM_CARD', label: '道具卡' },
 ];
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -89,7 +91,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
         ? NAMEPLATE_STYLES.some((style) => style.value === value)
           ? value
           : 'custom'
-        : item.category === 'TITLE'
+        : ['TITLE', 'FONT'].includes(item.category)
           ? value
           : '',
     dynamicBg: item.category === 'BACKGROUND' && value.startsWith('fx:') ? value.slice(3) : '',
@@ -144,6 +146,11 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
     body.effectValue = values.effectValue || 'champion';
     if (body.effectValue === 'custom' && !imageSource(icon))
       throw new Error('自定义铭牌请先上传横幅图片');
+  }
+  if (category === 'FONT') {
+    const font = findShopFont(values.effectValue);
+    if (!font) throw new Error('请选择字体样式');
+    body.effectValue = font.value;
   }
   if (category === 'TITLE') body.effectValue = values.effectValue?.trim() || '';
   if (category === 'BACKGROUND') {

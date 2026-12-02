@@ -65,6 +65,7 @@ const labels: Record<string, string> = {
   TITLE: '称号',
   AVATAR_FRAME: '头像框',
   BACKGROUND: '背景',
+  FONT: '字体',
   THEME: '主题',
   ITEM_CARD: '道具卡',
   NAMEPLATE: '铭牌',

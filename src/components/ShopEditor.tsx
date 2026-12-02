@@ -31,6 +31,12 @@ import type { ShopItem } from '../api/types';
 import { AVATAR_FRAMES, SHOP_AVATAR_FRAME_PRESETS, findAvatarFrame } from '../data/avatar-frames';
 import { NAMEPLATE_STYLES, SHOP_NAMEPLATE_PRESETS, nameplateImage } from '../data/nameplates';
 import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
+import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
+import '@fontsource-variable/noto-serif-sc';
+import '@fontsource/ma-shan-zheng';
+import '@fontsource/zcool-qingke-huangyou';
+import '@fontsource/zcool-kuaile';
+import '@fontsource/long-cang';
 import '../styles/shop.css';
 import { useViewer } from '../auth';
 import { can } from '../permissions/access';
@@ -57,6 +63,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const icon = Form.useWatch('icon', form) || '';
   const frame = Form.useWatch('avatarFrameStyle', form);
   const effect = Form.useWatch('effectValue', form);
+  const font = category === 'FONT' ? findShopFont(effect) : undefined;
   const name = Form.useWatch('name', form);
   const dynamic = Form.useWatch('dynamicBg', form);
   const canUpload = can(viewer, 'shop.upload');
@@ -251,6 +258,15 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             <Input placeholder="例如：ADKING" />
           </Form.Item>
         )}
+        {category === 'FONT' && (
+          <Form.Item
+            name="effectValue"
+            label="字体样式"
+            rules={[{ required: true, message: '请选择字体样式' }]}
+          >
+            <Select options={SHOP_FONTS} placeholder="请选择字体样式" />
+          </Form.Item>
+        )}
         {category === 'BACKGROUND' && (
           <Form.Item name="dynamicBg" label="背景样式">
             <Select
@@ -344,7 +360,9 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
           className={`shop-preview ${category === 'NAMEPLATE' ? 'shop-preview-wide' : ''}`}
           aria-label="商品预览"
         >
-          {category === 'AVATAR_FRAME' && frameTemplate ? (
+          {font ? (
+            <span style={{ fontFamily: font.family, fontSize: 22 }}>峡谷冠军联赛 · LXL 123</span>
+          ) : category === 'AVATAR_FRAME' && frameTemplate ? (
             <div className="shop-preview-avatar-frame">
               <span aria-hidden="true">LXL</span>
               <img src={frameTemplate.image} alt="商品图片预览" />

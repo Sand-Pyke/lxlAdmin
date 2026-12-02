@@ -96,3 +96,23 @@ test('upload limits and recharge amounts reject invalid input before submitting'
     assert.throws(() => rechargeBody(8, amount), /正整数/);
   assert.throws(() => rechargeBody(undefined, 100), /选择充值用户/);
 });
+
+test('font products round-trip a catalog key without accepting arbitrary font values', () => {
+  const item = {
+    ...shopFormValues(),
+    category: 'FONT',
+    name: '思源宋体',
+    price: 100,
+    effectJson: '{"type":"font","value":"noto-serif-sc"}',
+  };
+  const form = shopFormValues(item);
+  assert.equal(form.effectValue, 'noto-serif-sc');
+  assert.equal(shopPayload(form).category, 'FONT');
+  const updated = shopPayload({ ...form, effectValue: 'ma-shan-zheng' }, item);
+  assert.equal(updated.effectValue, 'ma-shan-zheng');
+  assert.equal(Object.hasOwn(updated, 'category'), false);
+  assert.throws(
+    () => shopPayload({ ...form, effectValue: 'url(https://example.com/font)' }),
+    /请选择字体/,
+  );
+});
