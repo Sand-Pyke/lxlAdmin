@@ -73,14 +73,10 @@ export async function setMatchPrizePool(matchId: number, input: unknown, actorId
   return { msg: '冠军池已保存', prize_pool: pool };
 }
 
-/** 设置战队赛冠军池：开赛（离开报名/选人阶段）后锁定，核心管理员不受限。 */
-export async function setSeasonPrizePool(seasonId: number, input: unknown, actorId?: number) {
+/** 设置战队赛冠军池，调用入口要求核心管理员权限。 */
+export async function setSeasonPrizePool(seasonId: number, input: unknown) {
   const season = await prisma.teamSeason.findUnique({ where: { id: seasonId } });
   if (!season) throw notFound('赛季不存在');
-  const core = actorId != null && (await isCoreAdminActor(actorId));
-  if (!core && !['SIGNUPS', 'DRAFTING'].includes(season.status))
-    throw badRequest('赛季已开赛，冠军池不可再修改');
-
   const pool = parsePoolOrThrow(input);
   await prisma.teamSeason.update({
     where: { id: seasonId },

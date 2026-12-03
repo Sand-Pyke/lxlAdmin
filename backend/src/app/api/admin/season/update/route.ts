@@ -1,9 +1,8 @@
 import { coreAdminRoute, requiredId } from '@/server/api';
-
-import { autoGroupSeasonTeams } from '@/server/season';
+import { updateSeason } from '@/server/season';
 
 export const dynamic = 'force-dynamic';
 
 export const POST = coreAdminRoute(async ({ body }) =>
-  autoGroupSeasonTeams(requiredId(body.seasonId)),
+  updateSeason(requiredId(body.seasonId), body),
 );

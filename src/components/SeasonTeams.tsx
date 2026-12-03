@@ -3,7 +3,7 @@ import {
   App,
   Avatar,
   Button,
-  Card,
+  Collapse,
   Form,
   Input,
   Modal,
@@ -15,7 +15,7 @@ import {
 } from 'antd';
 import { useMutation } from '@tanstack/react-query';
 import { post, request } from '../api/client';
-import { DIVISION_LABEL, type SeasonBoard, type SeasonTeam } from '../api/seasons';
+import type { SeasonBoard, SeasonTeam } from '../api/seasons';
 import { POSITION_OPTIONS, positionText } from '../data/draft-options';
 
 const positionOptions = POSITION_OPTIONS.map((value) => ({ value, label: positionText(value) }));
@@ -91,127 +91,139 @@ export default function SeasonTeams({
   const logo = Form.useWatch('logo', teamForm);
   const role = Form.useWatch('role', memberForm);
   return (
-    <Card
-      className="content-card"
-      title="战队名单"
-      extra={drafting && <Button onClick={() => openTeam()}>新建战队</Button>}
-    >
-      <Table
-        rowKey="id"
-        dataSource={board.teams}
-        pagination={false}
-        scroll={{ x: 700 }}
-        columns={[
+    <>
+      <Collapse
+        className="content-card season-panel"
+        defaultActiveKey={['roster']}
+        expandIconPlacement="end"
+        items={[
           {
-            title: '战队',
-            render: (_, team) => (
-              <Space>
-                <Avatar shape="square" src={team.logo || undefined}>
-                  {team.abbr || team.name[0]}
-                </Avatar>
-                {team.name}
-              </Space>
+            key: 'roster',
+            label: '战队名单',
+            extra: drafting && (
+              <Button
+                onClick={(event) => {
+                  event.stopPropagation();
+                  openTeam();
+                }}
+                onKeyDown={(event) => event.stopPropagation()}
+              >
+                新建战队
+              </Button>
             ),
-          },
-          {
-            title: '分组',
-            render: (_, team) =>
-              drafting ? (
-                <Select
-                  value={team.division || undefined}
-                  placeholder="未分组"
-                  disabled={busy}
-                  style={{ width: 110 }}
-                  options={Object.entries(DIVISION_LABEL).map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                  onChange={(division) =>
-                    change.mutate({ action: 'team/group', body: { teamId: team.id, division } })
-                  }
-                />
-              ) : (
-                DIVISION_LABEL[team.division] || '未分组'
-              ),
-          },
-          { title: '队员', render: (_, team) => team.members.length },
-          {
-            title: '操作',
-            render: (_, team) => (
-              <Space wrap>
-                {canEditMembers && (
-                  <Button size="small" onClick={() => openMember(team)} disabled={busy}>
-                    添加队员
-                  </Button>
-                )}
-                {drafting && (
-                  <>
-                    <Button size="small" onClick={() => openTeam(team)} disabled={busy}>
-                      编辑
-                    </Button>
-                    <Popconfirm
-                      title={`删除「${team.name}」？`}
-                      description="队员将从该队名单移除，赛季报名仍保留。"
-                      onConfirm={() =>
-                        change
-                          .mutateAsync({ action: 'team/delete', body: { teamId: team.id } })
-                          .catch(() => undefined)
-                      }
-                    >
-                      <Button size="small" danger disabled={busy}>
-                        删除战队
-                      </Button>
-                    </Popconfirm>
-                  </>
-                )}
-              </Space>
+            children: (
+              <Table
+                rowKey="id"
+                dataSource={board.teams}
+                pagination={false}
+                scroll={{ x: 700 }}
+                columns={[
+                  {
+                    title: '战队',
+                    render: (_, team) => (
+                      <Space>
+                        <Avatar shape="square" src={team.logo || undefined}>
+                          {team.abbr || team.name[0]}
+                        </Avatar>
+                        {team.name}
+                      </Space>
+                    ),
+                  },
+                  { title: '队员', render: (_, team) => team.members.length },
+                  ...(canEditMembers
+                    ? [
+                        {
+                          title: '操作',
+                          render: (_: unknown, team: SeasonTeam) => (
+                            <Space wrap>
+                              <Button size="small" onClick={() => openMember(team)} disabled={busy}>
+                                添加队员
+                              </Button>
+                              {drafting && (
+                                <>
+                                  <Button
+                                    size="small"
+                                    onClick={() => openTeam(team)}
+                                    disabled={busy}
+                                  >
+                                    编辑
+                                  </Button>
+                                  <Popconfirm
+                                    title={`删除「${team.name}」？`}
+                                    description="队员将从该队名单移除，赛季报名仍保留。"
+                                    onConfirm={() =>
+                                      change
+                                        .mutateAsync({
+                                          action: 'team/delete',
+                                          body: { teamId: team.id },
+                                        })
+                                        .catch(() => undefined)
+                                    }
+                                  >
+                                    <Button size="small" danger disabled={busy}>
+                                      删除战队
+                                    </Button>
+                                  </Popconfirm>
+                                </>
+                              )}
+                            </Space>
+                          ),
+                        },
+                      ]
+                    : []),
+                ]}
+                expandable={{
+                  rowExpandable: (team) => team.members.length > 0,
+                  expandedRowRender: (team) => (
+                    <Table
+                      rowKey="id"
+                      dataSource={[...team.members].sort(
+                        (left, right) => Number(left.role === 'SUB') - Number(right.role === 'SUB'),
+                      )}
+                      pagination={false}
+                      size="small"
+                      columns={[
+                        { title: '选手', render: (_, member) => memberName(member) },
+                        { title: '段位', render: (_, member) => member.rank?.trim() || '未定段' },
+                        {
+                          title: '身份',
+                          render: (_, member) =>
+                            roleOptions.find((item) => item.value === member.role)?.label ??
+                            member.role,
+                        },
+                        { title: '分路', render: (_, member) => positionText(member.position) },
+                        ...(canEditMembers
+                          ? [
+                              {
+                                title: '操作',
+                                render: (_: unknown, member: SeasonTeam['members'][number]) => (
+                                  <Popconfirm
+                                    title={`移除 ${memberName(member)}？`}
+                                    onConfirm={() =>
+                                      change
+                                        .mutateAsync({
+                                          action: 'member/remove',
+                                          body: { userId: member.user_id },
+                                        })
+                                        .catch(() => undefined)
+                                    }
+                                  >
+                                    <Button type="link" danger disabled={busy}>
+                                      移除
+                                    </Button>
+                                  </Popconfirm>
+                                ),
+                              },
+                            ]
+                          : []),
+                      ]}
+                    />
+                  ),
+                }}
+              />
             ),
           },
         ]}
-        expandable={{
-          rowExpandable: (team) => team.members.length > 0,
-          expandedRowRender: (team) => (
-            <Table
-              rowKey="id"
-              dataSource={team.members}
-              pagination={false}
-              size="small"
-              columns={[
-                { title: '选手', render: (_, member) => memberName(member) },
-                {
-                  title: '身份',
-                  render: (_, member) =>
-                    roleOptions.find((item) => item.value === member.role)?.label ?? member.role,
-                },
-                { title: '分路', render: (_, member) => positionText(member.position) },
-                ...(canEditMembers
-                  ? [
-                      {
-                        title: '操作',
-                        render: (_: unknown, member: SeasonTeam['members'][number]) => (
-                          <Popconfirm
-                            title={`移除 ${memberName(member)}？`}
-                            onConfirm={() =>
-                              change
-                                .mutateAsync({
-                                  action: 'member/remove',
-                                  body: { userId: member.user_id },
-                                })
-                                .catch(() => undefined)
-                            }
-                          >
-                            <Button type="link" danger disabled={busy}>
-                              移除
-                            </Button>
-                          </Popconfirm>
-                        ),
-                      },
-                    ]
-                  : []),
-              ]}
-            />
-          ),
-        }}
       />
       <Modal
         title={editor?.kind === 'team' && editor.team ? '编辑战队' : '新建战队'}
@@ -296,6 +308,6 @@ export default function SeasonTeams({
           </Form.Item>
         </Form>
       </Modal>
-    </Card>
+    </>
   );
 }

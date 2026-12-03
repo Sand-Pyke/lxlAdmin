@@ -32,9 +32,7 @@
     "api/admin/season/create",
     "api/admin/season/delete",
     "api/admin/season/final",
-    "api/admin/season/group",
     "api/admin/season/list",
-    "api/admin/season/lock",
     "api/admin/season/match/finish",
     "api/admin/season/match/lineup",
     "api/admin/season/match/reschedule",
@@ -51,7 +49,6 @@
     "api/admin/season/swiss/start",
     "api/admin/season/team/create",
     "api/admin/season/team/delete",
-    "api/admin/season/team/group",
     "api/admin/season/team/update",
     "api/admin/shop/create",
     "api/admin/shop",
@@ -430,16 +427,8 @@
       "sourceSha256": "28a215de7362b0f73f7f3ab32447fd92653172f07c0e7bb53f9a05665339c2ec"
     },
     {
-      "path": "src/app/api/admin/season/group/route.ts",
-      "sourceSha256": "ad3b8d89bf1fa9d41c04e17bfea3bf4c8f7f474303e0385dff73b44164065928"
-    },
-    {
       "path": "src/app/api/admin/season/list/route.ts",
       "sourceSha256": "67b6043681243a84d463a7c2bb463ab923fab0b00b28c3d8939760287bfc4608"
-    },
-    {
-      "path": "src/app/api/admin/season/lock/route.ts",
-      "sourceSha256": "a3006b31f6434753e6a2fdf2f320fb08ab4a24f873da714ea5aa866927efbd78"
     },
     {
       "path": "src/app/api/admin/season/match/finish/route.ts",
@@ -504,10 +493,6 @@
     {
       "path": "src/app/api/admin/season/team/delete/route.ts",
       "sourceSha256": "6c750e017d1510d61e40ddb49c51dad57a864b7d29e9620df409124578c37d35"
-    },
-    {
-      "path": "src/app/api/admin/season/team/group/route.ts",
-      "sourceSha256": "91c0acaa35132725f64940564e31d25c37fe6709d12e981d9e3d3c09db6c33b6"
     },
     {
       "path": "src/app/api/admin/season/team/update/route.ts",

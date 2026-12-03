@@ -73,10 +73,13 @@ export type Signup = {
   is_captain: boolean;
   team_role?: string;
 };
-export type Season = {
+export type Season = import('./seasons').SeasonTeamRankLimits & {
   id: number;
   name: string;
   status: string;
+  schedule_mode?: import('./seasons').SeasonScheduleMode | null;
+  min_signup_rank?: string;
+  max_signup_rank?: string;
   start_date: string | null;
   created_at: string;
   team_count: number;

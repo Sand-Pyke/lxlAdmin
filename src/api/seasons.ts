@@ -1,5 +1,17 @@
 import { request } from './client';
 
+export const SEASON_SCHEDULE_MODE_LABEL = {
+  ROUND_ROBIN: '组内循环',
+  SWISS: '瑞士轮',
+} as const;
+
+export type SeasonScheduleMode = keyof typeof SEASON_SCHEDULE_MODE_LABEL;
+
+export type SeasonTeamRankLimits = {
+  team_max_rank?: string;
+  team_max_rank_count?: number;
+};
+
 export type SeasonMember = {
   id: number;
   team_id: number;
@@ -71,10 +83,13 @@ export type SeasonMatch = {
   }[];
 };
 export type SeasonBoard = {
-  season: {
+  season: SeasonTeamRankLimits & {
     id: number;
     name: string;
     status: string;
+    schedule_mode?: SeasonScheduleMode | null;
+    min_signup_rank?: string;
+    max_signup_rank?: string;
     start_date: string | null;
     prize_pool_json: string;
     prize_distributed: boolean;
@@ -93,10 +108,6 @@ export const SEASON_STATUS_LABEL: Record<string, string> = {
   SWISS: '瑞士轮',
   PLAYOFFS: '淘汰赛',
   FINISHED: '已结束',
-};
-export const DIVISION_LABEL: Record<string, string> = {
-  APEX: '登峰组',
-  NIRVANA: '涅槃组',
 };
 export const STAGE_LABEL: Record<string, string> = {
   SEMIFINAL: '半决赛',

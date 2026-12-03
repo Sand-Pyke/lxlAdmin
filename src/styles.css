@@ -296,6 +296,34 @@ a:focus-visible {
   border-color: #e6ece3;
   box-shadow: 0 2px 5px #203c2a03;
 }
+.season-panel.ant-collapse {
+  border-color: #e6ece3;
+  background: #fff;
+  box-shadow: 0 2px 5px #203c2a03;
+}
+.season-panel.ant-collapse > .ant-collapse-item > .ant-collapse-header {
+  min-height: 65px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 600;
+}
+.season-schedule-match {
+  border: 1px solid #e5e7eb;
+  border-radius: 8px;
+}
+.season-schedule-match[data-swap-source] {
+  border-color: #537963;
+}
+.season-schedule-match[data-swap-target] {
+  background: #edf6ee;
+  border-color: #537963;
+}
+.season-schedule-drag-handle[draggable='true'] {
+  cursor: grab;
+}
+.season-schedule-drag-handle[draggable='true']:active {
+  cursor: grabbing;
+}
 .content-card > .ant-card-head {
   min-height: 65px;
 }

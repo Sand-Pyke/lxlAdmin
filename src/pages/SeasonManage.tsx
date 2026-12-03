@@ -4,6 +4,7 @@ import {
   App,
   Button,
   Card,
+  Collapse,
   Empty,
   InputNumber,
   Modal,
@@ -17,6 +18,7 @@ import {
 import {
   CalendarOutlined,
   EditOutlined,
+  HolderOutlined,
   ReloadOutlined,
   SwapOutlined,
   TrophyOutlined,
@@ -24,10 +26,11 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { post } from '../api/client';
+import { PRIZE_PLACE_LABELS, prizePoolFromJson } from '../api/matches';
 import {
-  DIVISION_LABEL,
   fetchSeasonBoard,
   groupByScheduleSlot,
+  SEASON_SCHEDULE_MODE_LABEL,
   seasonMatchStageLabel,
   type SeasonMatch,
 } from '../api/seasons';
@@ -35,8 +38,10 @@ import { useViewer } from '../auth';
 import { QueryError, Refresh, Status, dateText } from '../components/shared';
 import SeasonTeams from '../components/SeasonTeams';
 import SeasonLineup from '../components/SeasonLineup';
+import SeasonEditor from '../components/SeasonEditor';
 
 const TIME_ZONE = 'Asia/Shanghai';
+const PRIZE_PLACES = [1, 2, 4, 8] as const;
 function beijingLocalInput(iso: string): string {
   const parts = new Map(
     new Intl.DateTimeFormat('en-GB', {
@@ -64,14 +69,16 @@ export default function SeasonManage() {
   const { message } = App.useApp();
   const isCoreAdmin = Boolean(viewer?.is_core_admin);
 
+  const [editingSeason, setEditingSeason] = useState(false);
   const [scoreMatchId, setScoreMatchId] = useState<number | null>(null);
   const [lineupMatchId, setLineupMatchId] = useState<number | null>(null);
   const [scoreOne, setScoreOne] = useState(0);
   const [scoreTwo, setScoreTwo] = useState(0);
   const [scheduleMatchId, setScheduleMatchId] = useState<number | null>(null);
   const [scheduleValue, setScheduleValue] = useState('');
-  const [swapMatchId, setSwapMatchId] = useState<number | null>(null);
-  const [swapTargetId, setSwapTargetId] = useState<number | null>(null);
+  const [dragMatchId, setDragMatchId] = useState<number | null>(null);
+  const [dropMatchId, setDropMatchId] = useState<number | null>(null);
+  const [selectedSwapId, setSelectedSwapId] = useState<number | null>(null);
   const [pairOpen, setPairOpen] = useState(false);
   const [pairForm, setPairForm] = useState<
     { matchId: number; teamOneId: number | null; teamTwoId: number | null }[]
@@ -85,6 +92,16 @@ export default function SeasonManage() {
     enabled: Number.isInteger(seasonId) && seasonId > 0,
   });
   const board = boardQuery.data;
+  const canSwapSchedule =
+    isCoreAdmin &&
+    (board?.matches ?? []).filter((match) => match.status !== 'FINISHED').length >= 2;
+  const canGenerateSchedule =
+    isCoreAdmin &&
+    board?.season.status === 'DRAFTING' &&
+    board.season.schedule_mode === 'ROUND_ROBIN' &&
+    board.matches.length === 0;
+  const prizePool = prizePoolFromJson(board?.season.prize_pool_json ?? '');
+  const prizePlaces = PRIZE_PLACES.filter((place) => (prizePool[place] ?? 0) > 0);
 
   const invalidate = () => client.invalidateQueries({ queryKey: ['season-board', seasonId] });
   const run = useMutation({
@@ -92,17 +109,19 @@ export default function SeasonManage() {
       post<{ msg?: string }>(payload.url, payload.body),
     onSuccess: (data, payload) => {
       void message.success(data.msg || payload.fallback);
-      void invalidate();
+      return invalidate();
     },
     onError: (error) => void message.error(error.message),
   });
 
-  const isDrafting = board?.season.status === 'DRAFTING';
-  const teamCount = board?.teams.length ?? 0;
-  const pointsAllDone =
-    (board?.matches ?? []).filter(
-      (match) => match.phase === 'POINTS' && match.status !== 'FINISHED',
-    ).length === 0;
+  const pointsMatches = (board?.matches ?? []).filter((match) => match.phase === 'POINTS');
+  const pointsDone =
+    pointsMatches.length > 0 && pointsMatches.every((match) => match.status === 'FINISHED');
+  const roundRobinPlayoffsReady = pointsDone && board?.season.schedule_mode === 'ROUND_ROBIN';
+  const legacyPointsReady =
+    pointsDone &&
+    board?.season.schedule_mode !== 'ROUND_ROBIN' &&
+    (board?.teams ?? []).filter((team) => team.division === 'NIRVANA').length >= 4;
   const swissMatches = useMemo(
     () => (board?.matches ?? []).filter((match) => match.phase === 'SWISS'),
     [board],
@@ -129,28 +148,12 @@ export default function SeasonManage() {
   const nirvanaSemifinalsDone =
     nirvanaSemifinals.length === 2 && nirvanaSemifinals.every((m) => m.status === 'FINISHED');
 
-  const divisionByTeamId = useMemo(() => {
-    const map = new Map<number, string>();
-    for (const team of board?.teams ?? []) map.set(team.id, team.division);
-    return map;
-  }, [board]);
-
   const championTeam =
     board?.season.status === 'FINISHED'
       ? (board.teams.find((team) => team.final_rank === 1) ?? null)
       : null;
 
-  const scheduleSections = useMemo(() => {
-    const isNirvanaMatch = (match: SeasonMatch) =>
-      match.phase === 'POINTS' || match.stage === 'NIRVANA_SEMIFINAL';
-    const all = board?.matches ?? [];
-    return [
-      { key: 'nirvana', label: '涅槃组', matches: all.filter(isNirvanaMatch) },
-      { key: 'apex', label: '登峰组', matches: all.filter((match) => !isNirvanaMatch(match)) },
-    ]
-      .filter((section) => section.matches.length > 0)
-      .map((section) => ({ ...section, groups: groupByScheduleSlot(section.matches) }));
-  }, [board]);
+  const scheduleGroups = useMemo(() => groupByScheduleSlot(board?.matches ?? []), [board]);
 
   const nirvanaPairTeams = (board?.teams ?? []).filter((team) =>
     nirvanaSemifinals.some((m) => m.team_one_id === team.id || m.team_two_id === team.id),
@@ -165,9 +168,25 @@ export default function SeasonManage() {
     setScheduleMatchId(match.id);
     setScheduleValue(match.scheduled_at ? beijingLocalInput(match.scheduled_at) : '');
   }
-  function openSwap(match: SeasonMatch) {
-    setSwapMatchId(match.id);
-    setSwapTargetId(null);
+  function clearDrag() {
+    setDragMatchId(null);
+    setDropMatchId(null);
+  }
+  function swapMatches(sourceMatchId: number, targetMatchId: number) {
+    if (!canSwapSchedule || run.isPending || sourceMatchId === targetMatchId) return;
+    run.mutate({
+      url: '/api/admin/season/match/swap-schedule',
+      body: { seasonId, sourceMatchId, targetMatchId },
+      fallback: '两场赛程已对调',
+    });
+  }
+  function selectSwap(matchId: number) {
+    if (selectedSwapId === null) {
+      setSelectedSwapId(matchId);
+    } else {
+      setSelectedSwapId(null);
+      swapMatches(selectedSwapId, matchId);
+    }
   }
   function openNirvanaPairing() {
     setPairForm(
@@ -180,18 +199,7 @@ export default function SeasonManage() {
     setPairOpen(true);
   }
   function openPrize() {
-    if (!board) return;
-    const form: Record<number, number> = { 1: 0, 2: 0, 4: 0, 8: 0 };
-    try {
-      const current = JSON.parse(board.season.prize_pool_json || '{}') as Record<string, unknown>;
-      for (const key of ['1', '2', '4', '8']) {
-        const amount = Number(current[key] ?? 0);
-        form[Number(key)] = Number.isFinite(amount) ? amount : 0;
-      }
-    } catch {
-      /* keep defaults */
-    }
-    setPrizeForm(form);
+    setPrizeForm(Object.fromEntries(PRIZE_PLACES.map((place) => [place, prizePool[place] ?? 0])));
     setPrizeOpen(true);
   }
 
@@ -227,10 +235,18 @@ export default function SeasonManage() {
           </p>
         </div>
         <Space wrap>
+          {isCoreAdmin && board && (
+            <Button icon={<EditOutlined />} onClick={() => setEditingSeason(true)}>
+              编辑赛事
+            </Button>
+          )}
           <Refresh run={boardQuery.refetch} loading={boardQuery.isFetching} />
           <Button onClick={() => navigate('/seasons')}>返回列表</Button>
         </Space>
       </div>
+      {isCoreAdmin && board && editingSeason && (
+        <SeasonEditor season={board.season} onClose={() => setEditingSeason(false)} />
+      )}
       <QueryError error={boardQuery.error} retry={boardQuery.refetch} />
       {boardQuery.isPending ? (
         <Card className="content-card">
@@ -244,6 +260,9 @@ export default function SeasonManage() {
             <Space orientation="vertical" size={16} style={{ width: '100%' }}>
               <Space wrap>
                 <Status value={board.season.status} />
+                {board.season.schedule_mode && (
+                  <Tag>{SEASON_SCHEDULE_MODE_LABEL[board.season.schedule_mode]}</Tag>
+                )}
                 {board.season.start_date ? (
                   <Typography.Text type="secondary">
                     {dateText(board.season.start_date)}
@@ -257,41 +276,35 @@ export default function SeasonManage() {
                 ) : null}
               </Space>
 
-              {isCoreAdmin ? (
+              {canGenerateSchedule || (isCoreAdmin && board.matches.length > 0) ? (
                 <Space wrap>
                   <Typography.Text type="secondary">开赛与晋级</Typography.Text>
-                  {isDrafting ? (
-                    <>
-                      <Button
-                        size="small"
-                        disabled={teamCount < 2}
-                        loading={run.isPending}
-                        onClick={() =>
-                          run.mutate({
-                            url: `/api/admin/season/group`,
+                  {canGenerateSchedule && (
+                    <Popconfirm
+                      title="生成 BO3 单循环赛程？"
+                      description="所有战队两两交手一次，从起始周六开始，每天北京时间 20:00 打一轮。生成后进入积分赛阶段。"
+                      okText="生成"
+                      cancelText="取消"
+                      onConfirm={() =>
+                        run
+                          .mutateAsync({
+                            url: '/api/admin/season/schedule/generate',
                             body: { seasonId },
-                            fallback: '已按首发费用分组',
+                            fallback: '单循环赛程已生成',
                           })
-                        }
-                      >
-                        按费用分组
-                      </Button>
+                          .catch(() => undefined)
+                      }
+                    >
                       <Button
-                        size="small"
                         type="primary"
+                        size="small"
                         loading={run.isPending}
-                        onClick={() =>
-                          run.mutate({
-                            url: `/api/admin/season/lock`,
-                            body: { seasonId },
-                            fallback: '名单已锁定，赛程已生成',
-                          })
-                        }
+                        disabled={board.teams.length < 4}
                       >
-                        锁定名单并生成赛程
+                        生成赛程
                       </Button>
-                    </>
-                  ) : null}
+                    </Popconfirm>
+                  )}
                   {board.matches.length ? (
                     <Popconfirm
                       title="修正赛程时间？"
@@ -311,7 +324,7 @@ export default function SeasonManage() {
                       </Button>
                     </Popconfirm>
                   ) : null}
-                  {board.season.status === 'POINTS' && pointsAllDone ? (
+                  {board.season.status === 'POINTS' && legacyPointsReady ? (
                     <Button
                       size="small"
                       type="primary"
@@ -361,7 +374,8 @@ export default function SeasonManage() {
                       瑞士轮下一轮
                     </Button>
                   ) : null}
-                  {board.season.status === 'SWISS' && swissFinished ? (
+                  {(board.season.status === 'SWISS' && swissFinished) ||
+                  (board.season.status === 'POINTS' && roundRobinPlayoffsReady) ? (
                     <Button
                       size="small"
                       type="primary"
@@ -374,7 +388,7 @@ export default function SeasonManage() {
                         })
                       }
                     >
-                      进入半决赛
+                      生成 BO5 半决赛
                     </Button>
                   ) : null}
                   {board.season.status === 'PLAYOFFS' && semifinals.length > 0 && !hasFinal ? (
@@ -406,189 +420,247 @@ export default function SeasonManage() {
             </Space>
           </Card>
 
-          <Card className="content-card" title={`赛程与战果（${board.matches.length} 场）`}>
-            {isCoreAdmin && board.matches.some((m) => m.status !== 'FINISHED') ? (
-              <Typography.Text
-                type="secondary"
-                style={{ fontSize: 12, display: 'block', marginBottom: 8 }}
-              >
-                可对未结束的场次调整开赛时间或交换赛程位置。
-              </Typography.Text>
-            ) : null}
-            {swissStandingsRows.length ? (
-              <Space wrap style={{ marginBottom: 12 }}>
-                {swissStandingsRows.map((row) => (
-                  <Tag
-                    key={row.team_id}
-                    color={row.wins >= 3 ? 'green' : row.losses >= 3 ? 'red' : 'default'}
-                  >
-                    {row.name} {row.wins}-{row.losses}
-                    {row.wins >= 3 ? ' · 已晋级四强' : row.losses >= 3 ? ' · 已淘汰' : ''}
-                  </Tag>
-                ))}
-              </Space>
-            ) : null}
-            {scheduleSections.length ? (
-              <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-                {scheduleSections.map((section) => (
-                  <div key={section.key}>
-                    <Typography.Text strong style={{ fontSize: 14 }}>
-                      {section.label}赛程
-                    </Typography.Text>
-                    {section.key === 'apex' &&
-                    nirvanaSemifinals.length === 2 &&
-                    nirvanaSemifinals.every((match) => match.status === 'CREATED') &&
-                    isCoreAdmin ? (
-                      <Button
-                        size="small"
-                        icon={<SwapOutlined />}
-                        style={{ marginInlineStart: 10 }}
-                        onClick={openNirvanaPairing}
+          <Collapse
+            key={board.season.id}
+            className="content-card season-panel"
+            expandIconPlacement="end"
+            items={[
+              {
+                key: 'schedule',
+                label: `赛程和战果（${board.matches.length} 场）`,
+                children: (
+                  <>
+                    {isCoreAdmin && board.matches.some((m) => m.status !== 'FINISHED') ? (
+                      <Typography.Text
+                        type="secondary"
+                        style={{ fontSize: 12, display: 'block', marginBottom: 8 }}
                       >
-                        调整四强对阵
-                      </Button>
+                        {canSwapSchedule
+                          ? '拖住左侧手柄放到另一场未结束的比赛上即可交换赛程，也可依次点击两个手柄。'
+                          : '可调整未结束场次的开赛时间。'}
+                      </Typography.Text>
                     ) : null}
-                    {section.groups.map((group) => (
-                      <div key={group.key} style={{ marginTop: 8 }}>
-                        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                          {group.label}
-                        </Typography.Text>
-                        <div
-                          style={{ marginTop: 4, display: 'flex', flexDirection: 'column', gap: 8 }}
-                        >
-                          {group.matches.map((match) => (
+                    {swissStandingsRows.length ? (
+                      <Space wrap style={{ marginBottom: 12 }}>
+                        {swissStandingsRows.map((row) => (
+                          <Tag
+                            key={row.team_id}
+                            color={row.wins >= 3 ? 'green' : row.losses >= 3 ? 'red' : 'default'}
+                          >
+                            {row.name} {row.wins}-{row.losses}
+                            {row.wins >= 3 ? ' · 已晋级四强' : row.losses >= 3 ? ' · 已淘汰' : ''}
+                          </Tag>
+                        ))}
+                      </Space>
+                    ) : null}
+                    {scheduleGroups.length ? (
+                      <Space orientation="vertical" size={16} style={{ width: '100%' }}>
+                        {nirvanaSemifinals.length === 2 &&
+                        nirvanaSemifinals.every((match) => match.status === 'CREATED') &&
+                        isCoreAdmin ? (
+                          <Button
+                            size="small"
+                            icon={<SwapOutlined />}
+                            style={{ marginInlineStart: 10 }}
+                            onClick={openNirvanaPairing}
+                          >
+                            调整四强对阵
+                          </Button>
+                        ) : null}
+                        {scheduleGroups.map((group) => (
+                          <div key={group.key} style={{ marginTop: 8 }}>
+                            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+                              {group.label}
+                            </Typography.Text>
                             <div
-                              key={match.id}
                               style={{
+                                marginTop: 4,
                                 display: 'flex',
-                                alignItems: 'center',
+                                flexDirection: 'column',
                                 gap: 8,
-                                flexWrap: 'wrap',
-                                padding: '8px 12px',
-                                border: '1px solid #e5e7eb',
-                                borderRadius: 8,
                               }}
                             >
-                              <span style={{ minWidth: 130 }}>
-                                {match.team_one?.name ?? '待定'}
-                                {match.team_one?.abbr ? `（${match.team_one.abbr}）` : ''}
-                              </span>
-                              <Tag>{match.bo}</Tag>
-                              <Tag color="blue">{seasonMatchStageLabel(match)}</Tag>
-                              {divisionByTeamId.get(match.team_one_id) ? (
-                                <Tag
-                                  color={
-                                    divisionByTeamId.get(match.team_one_id) === 'APEX'
-                                      ? 'volcano'
-                                      : 'geekblue'
+                              {group.matches.map((match) => (
+                                <div
+                                  key={match.id}
+                                  className="season-schedule-match"
+                                  data-swap-source={
+                                    dragMatchId === match.id || selectedSwapId === match.id
+                                      ? true
+                                      : undefined
                                   }
+                                  data-swap-target={dropMatchId === match.id ? true : undefined}
+                                  onDragOver={(event) => {
+                                    if (
+                                      !canSwapSchedule ||
+                                      run.isPending ||
+                                      match.status === 'FINISHED' ||
+                                      dragMatchId === null ||
+                                      dragMatchId === match.id
+                                    )
+                                      return;
+                                    event.preventDefault();
+                                    event.dataTransfer.dropEffect = 'move';
+                                    setDropMatchId(match.id);
+                                  }}
+                                  onDragLeave={(event) => {
+                                    if (
+                                      event.relatedTarget instanceof Node &&
+                                      event.currentTarget.contains(event.relatedTarget)
+                                    )
+                                      return;
+                                    setDropMatchId((current) =>
+                                      current === match.id ? null : current,
+                                    );
+                                  }}
+                                  onDrop={(event) => {
+                                    if (dragMatchId === null || match.status === 'FINISHED') return;
+                                    event.preventDefault();
+                                    swapMatches(dragMatchId, match.id);
+                                    clearDrag();
+                                  }}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 8,
+                                    flexWrap: 'wrap',
+                                    padding: '8px 12px',
+                                  }}
                                 >
-                                  {DIVISION_LABEL[divisionByTeamId.get(match.team_one_id)!]}
-                                </Tag>
-                              ) : null}
-                              <span style={{ minWidth: 130 }}>
-                                {match.team_two?.name ?? '待定'}
-                                {match.team_two?.abbr ? `（${match.team_two.abbr}）` : ''}
-                              </span>
-                              {match.status === 'FINISHED' ? (
-                                <Typography.Text strong>
-                                  {match.score_one} : {match.score_two}
-                                </Typography.Text>
-                              ) : (
-                                <Typography.Text type="secondary">未打</Typography.Text>
-                              )}
-                              <Space size={4} style={{ marginInlineStart: 'auto' }}>
-                                {isCoreAdmin &&
-                                  match.status !== 'FINISHED' &&
-                                  !match.score_one &&
-                                  !match.score_two &&
-                                  match.team_one &&
-                                  match.team_two && (
+                                  {canSwapSchedule && match.status !== 'FINISHED' && (
                                     <Button
+                                      className="season-schedule-drag-handle"
                                       size="small"
-                                      type="link"
-                                      onClick={() => setLineupMatchId(match.id)}
-                                    >
-                                      调整阵容
-                                    </Button>
+                                      type="text"
+                                      icon={<HolderOutlined />}
+                                      aria-label={`交换赛程：${match.team_one?.name ?? '待定'} 对 ${match.team_two?.name ?? '待定'}`}
+                                      aria-pressed={selectedSwapId === match.id}
+                                      title="拖拽交换赛程"
+                                      disabled={run.isPending}
+                                      draggable={!run.isPending}
+                                      onDragStart={(event) => {
+                                        event.dataTransfer.setData('text/plain', String(match.id));
+                                        event.dataTransfer.effectAllowed = 'move';
+                                        setSelectedSwapId(null);
+                                        setDragMatchId(match.id);
+                                      }}
+                                      onDragEnd={clearDrag}
+                                      onClick={() => selectSwap(match.id)}
+                                      onKeyDown={(event) => {
+                                        if (event.key === 'Escape') setSelectedSwapId(null);
+                                      }}
+                                    />
                                   )}
-                                {isCoreAdmin &&
-                                ['POINTS', 'SWISS', 'PLAYOFFS'].includes(board.season.status) &&
-                                match.status !== 'FINISHED' ? (
-                                  <Button size="small" type="link" onClick={() => openScore(match)}>
-                                    录入战果
-                                  </Button>
-                                ) : null}
-                                {isCoreAdmin && match.status === 'FINISHED' ? (
-                                  <Button
-                                    size="small"
-                                    type="link"
-                                    icon={<EditOutlined />}
-                                    onClick={() => openScore(match)}
-                                  >
-                                    修改比分
-                                  </Button>
-                                ) : null}
-                                {isCoreAdmin ? (
-                                  <Button
-                                    size="small"
-                                    type="link"
-                                    icon={<CalendarOutlined />}
-                                    onClick={() => openSchedule(match)}
-                                  >
-                                    开赛时间
-                                  </Button>
-                                ) : null}
-                                {isCoreAdmin && match.status !== 'FINISHED' ? (
-                                  <Button
-                                    size="small"
-                                    type="link"
-                                    icon={<SwapOutlined />}
-                                    onClick={() => openSwap(match)}
-                                  >
-                                    交换
-                                  </Button>
-                                ) : null}
-                                {isCoreAdmin && match.status === 'FINISHED' ? (
-                                  <Popconfirm
-                                    title="重置到开赛前？"
-                                    description="将清空本场比分与已录入战绩，并恢复到未开赛状态。"
-                                    okText="重置"
-                                    okButtonProps={{ danger: true }}
-                                    cancelText="取消"
-                                    onConfirm={() =>
-                                      run.mutate({
-                                        url: `/api/admin/season/match/reset`,
-                                        body: { matchId: match.id },
-                                        fallback: '场次已重置到开赛前',
-                                      })
-                                    }
-                                  >
-                                    <Button
-                                      size="small"
-                                      type="link"
-                                      danger
-                                      icon={<ReloadOutlined />}
-                                    >
-                                      重置
-                                    </Button>
-                                  </Popconfirm>
-                                ) : null}
-                              </Space>
+                                  <span style={{ minWidth: 130 }}>
+                                    {match.team_one?.name ?? '待定'}
+                                    {match.team_one?.abbr ? `（${match.team_one.abbr}）` : ''}
+                                  </span>
+                                  <Tag>{match.bo}</Tag>
+                                  <Tag color="blue">{seasonMatchStageLabel(match)}</Tag>
+                                  <span style={{ minWidth: 130 }}>
+                                    {match.team_two?.name ?? '待定'}
+                                    {match.team_two?.abbr ? `（${match.team_two.abbr}）` : ''}
+                                  </span>
+                                  {match.status === 'FINISHED' ? (
+                                    <Typography.Text strong>
+                                      {match.score_one} : {match.score_two}
+                                    </Typography.Text>
+                                  ) : (
+                                    <Typography.Text type="secondary">未打</Typography.Text>
+                                  )}
+                                  <Space size={4} style={{ marginInlineStart: 'auto' }}>
+                                    {isCoreAdmin &&
+                                      match.status !== 'FINISHED' &&
+                                      !match.score_one &&
+                                      !match.score_two &&
+                                      match.team_one &&
+                                      match.team_two && (
+                                        <Button
+                                          size="small"
+                                          type="link"
+                                          onClick={() => setLineupMatchId(match.id)}
+                                        >
+                                          调整阵容
+                                        </Button>
+                                      )}
+                                    {isCoreAdmin &&
+                                    ['POINTS', 'SWISS', 'PLAYOFFS'].includes(board.season.status) &&
+                                    match.status !== 'FINISHED' ? (
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        onClick={() => openScore(match)}
+                                      >
+                                        录入战果
+                                      </Button>
+                                    ) : null}
+                                    {isCoreAdmin && match.status === 'FINISHED' ? (
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        icon={<EditOutlined />}
+                                        onClick={() => openScore(match)}
+                                      >
+                                        修改比分
+                                      </Button>
+                                    ) : null}
+                                    {isCoreAdmin ? (
+                                      <Button
+                                        size="small"
+                                        type="link"
+                                        icon={<CalendarOutlined />}
+                                        onClick={() => openSchedule(match)}
+                                      >
+                                        开赛时间
+                                      </Button>
+                                    ) : null}
+                                    {isCoreAdmin && match.status === 'FINISHED' ? (
+                                      <Popconfirm
+                                        title="重置到开赛前？"
+                                        description="将清空本场比分与已录入战绩，并恢复到未开赛状态。"
+                                        okText="重置"
+                                        okButtonProps={{ danger: true }}
+                                        cancelText="取消"
+                                        onConfirm={() =>
+                                          run.mutate({
+                                            url: `/api/admin/season/match/reset`,
+                                            body: { matchId: match.id },
+                                            fallback: '场次已重置到开赛前',
+                                          })
+                                        }
+                                      >
+                                        <Button
+                                          size="small"
+                                          type="link"
+                                          danger
+                                          icon={<ReloadOutlined />}
+                                        >
+                                          重置
+                                        </Button>
+                                      </Popconfirm>
+                                    ) : null}
+                                  </Space>
+                                </div>
+                              ))}
                             </div>
-                          ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ))}
-              </Space>
-            ) : (
-              <Empty description="赛程生成后会显示在这里" />
-            )}
-          </Card>
+                          </div>
+                        ))}
+                      </Space>
+                    ) : (
+                      <Empty description="暂无赛程" />
+                    )}
+                  </>
+                ),
+              },
+            ]}
+          />
 
-          <SeasonTeams board={board} core={isCoreAdmin} onChanged={invalidate} />
+          <SeasonTeams
+            key={board.season.id}
+            board={board}
+            core={isCoreAdmin}
+            onChanged={invalidate}
+          />
           {lineupMatch && (
             <SeasonLineup
               key={lineupMatch.id}
@@ -601,13 +673,20 @@ export default function SeasonManage() {
 
           <Card className="content-card" title="冠军池">
             <Space wrap>
-              <Button
-                size="small"
-                disabled={!isCoreAdmin && !['SIGNUPS', 'DRAFTING'].includes(board.season.status)}
-                onClick={openPrize}
-              >
-                设置冠军池
-              </Button>
+              {prizePlaces.length ? (
+                prizePlaces.map((place) => (
+                  <Tag key={place}>
+                    {PRIZE_PLACE_LABELS[place]} {prizePool[place]} 冠军币 / 人
+                  </Tag>
+                ))
+              ) : (
+                <Typography.Text type="secondary">未设置</Typography.Text>
+              )}
+              {isCoreAdmin && (
+                <Button size="small" onClick={openPrize}>
+                  设置冠军池
+                </Button>
+              )}
               {board.season.prize_distributed ? <Tag color="green">奖金已发放</Tag> : null}
             </Space>
           </Card>
@@ -684,43 +763,6 @@ export default function SeasonManage() {
           </Modal>
 
           <Modal
-            title="交换赛程位置"
-            open={swapMatchId !== null}
-            okText="确认交换"
-            cancelText="取消"
-            confirmLoading={run.isPending}
-            okButtonProps={{ disabled: swapTargetId === null }}
-            onCancel={() => setSwapMatchId(null)}
-            onOk={() => {
-              if (swapMatchId === null || swapTargetId === null) {
-                void message.error('请选择要交换的场次');
-                return;
-              }
-              run.mutate(
-                {
-                  url: `/api/admin/season/match/swap-schedule`,
-                  body: { seasonId, sourceMatchId: swapMatchId, targetMatchId: swapTargetId },
-                  fallback: '两场赛程已对调',
-                },
-                { onSuccess: () => setSwapMatchId(null) },
-              );
-            }}
-          >
-            <Select
-              style={{ width: '100%' }}
-              placeholder="选择要交换的另一场未结束比赛"
-              value={swapTargetId ?? undefined}
-              options={(board.matches ?? [])
-                .filter((match) => match.id !== swapMatchId && match.status !== 'FINISHED')
-                .map((match) => ({
-                  value: match.id,
-                  label: `${match.team_one?.name ?? '待定'} vs ${match.team_two?.name ?? '待定'}（${seasonMatchStageLabel(match)}）`,
-                }))}
-              onChange={setSwapTargetId}
-            />
-          </Modal>
-
-          <Modal
             title="调整涅槃组四强对阵"
             open={pairOpen}
             okText="保存对阵"
@@ -786,7 +828,7 @@ export default function SeasonManage() {
 
           <Modal
             title={`冠军池 · ${board.season.name}`}
-            open={prizeOpen}
+            open={isCoreAdmin && prizeOpen}
             okText="保存"
             cancelText="取消"
             confirmLoading={run.isPending}
@@ -803,15 +845,10 @@ export default function SeasonManage() {
             }
           >
             <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-              <Alert
-                type="info"
-                showIcon
-                title="冠军池在开赛前设置，正式开赛后不可更改（核心管理员不受限）。"
-              />
-              {([1, 2, 4, 8] as const).map((place) => (
+              {PRIZE_PLACES.map((place) => (
                 <div key={place} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
                   <Typography.Text style={{ width: 72 }}>
-                    {place === 1 ? '冠军' : place === 2 ? '亚军' : place === 4 ? '四强' : '八强'}
+                    {PRIZE_PLACE_LABELS[place]}
                   </Typography.Text>
                   <InputNumber
                     min={0}

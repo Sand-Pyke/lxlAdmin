@@ -25,6 +25,11 @@ enum MatchType {
   TEAM_LEAGUE
 }
 
+enum SeasonScheduleMode {
+  ROUND_ROBIN
+  SWISS
+}
+
 enum SeasonStatus {
   SIGNUPS
   DRAFTING
@@ -539,6 +544,11 @@ model Video {
 model TeamSeason {
   id           Int                @id @default(autoincrement())
   name         String
+  scheduleMode SeasonScheduleMode?
+  minSignupRank String            @default("翡翠")
+  maxSignupRank String            @default("")
+  teamMaxRank String              @default("")
+  teamMaxRankCount Int            @default(3)
   status       SeasonStatus       @default(DRAFTING)
   /// 该周周五（积分赛首日，赛程以此为基准生成周五/周六 19:30）。
   startDate    DateTime?
