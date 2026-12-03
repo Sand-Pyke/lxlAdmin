@@ -54,9 +54,9 @@ npm --prefix backend run test:integration
 
 ## 部署与后续更新
 
-完整的生产拓扑、服务器配置、前后端发布命令、健康检查和回退步骤见 [backend/README.md](backend/README.md)。只修改 UI 时发布前端即可；修改 `backend/` 时构建并发布后端。代码可按正常流程提交 GitHub，数据库密码、OSS 密钥及会话密钥仅保存在服务器 `/etc/lxl-admin/backend.env`，不进入仓库。
+完整的生产拓扑、服务器配置、前后端发布命令、健康检查和回退步骤见 [backend/README.md](backend/README.md)。只修改 UI 时发布前端即可；修改 `backend/` 时构建并发布后端。代码可按正常流程提交 GitHub，数据库密码、OSS 密钥及会话密钥仅保存在服务器（管理服务器 `/etc/lxl-admin/backend.env`、用户服务器 `/etc/lxl-admin-regional/backend.env`），不进入仓库。
 
-当前 Nginx 将 `/api/` 和 `/assets/` 转发到本机独立后端。`frontend-current` 和 `backend-current` 分别选择运行版本；数据库通过受限 SSH 隧道连接原服务器。此次部署不迁表、不搬迁数据库内容。
+当前 Nginx 将 `/api/` 经 `lxl-admin-api-relay` SSH 隧道转发到用户服务器上的 `lxl-admin-regional` 容器，`/assets/` 转发到本机独立后端；`frontend-current` 选择前端运行版本。数据库仍由用户服务器维护，不迁表、不搬迁数据库内容。
 
 原先直接代理用户站点 API 的文档保留在 [历史部署说明](docs/frontend-proxy-legacy.md)，仅供迁移前版本回退参考。独立后端切换后不要使用旧 `stage-host.sh` 覆盖当前 Nginx 配置。
 

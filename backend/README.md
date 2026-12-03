@@ -45,17 +45,28 @@ npm run test:integration
 ## 当前生产拓扑
 
 ```text
-https://8.133.23.125（lxladmin.cn 已配置，公网目前被未备案提示拦截）
-  Nginx -> frontend-current（静态前端）
-        -> 127.0.0.1:3001（lxl-admin-backend）
-              -> 127.0.0.1:15432（lxl-admin-db-tunnel）
-                  -> SSH -> 原服务器 loopback15432 -> DB 容器5432
-              -> 共用 OSS / /srv/lxl-assets / /srv/lxl-uploads
+管理服务器 8.133.23.125（lxladmin.cn 已配置，公网目前被未备案提示拦截）
+  Nginx
+    ├─ /static/ 与 / -> frontend-current（静态前端）
+    ├─ /api/         -> 127.0.0.1:13002（lxl-admin-api-relay SSH 隧道）
+    │                    -> 用户服务器 127.0.0.1:13001（lxl-admin-regional 容器）
+    │                         -> db:5432（同 docker 网络上的 PostgreSQL）
+    └─ /assets/      -> 127.0.0.1:3001（本机 lxl-admin-backend）
+                         -> 127.0.0.1:15432（lxl-admin-db-tunnel）
+                              -> 用户服务器 loopback15432 -> DB 容器5432
+
+用户服务器 8.220.222.136（lxlleague.cn）
+  lxl-admin-regional  管理 API 后端，挂载 /opt/lxl-admin-regional/releases/<release>/.next/standalone
+  lol-champion-app-1 用户站点
+  lol-champion-db-1  PostgreSQL
+  lxl-admin-db-bridge 15432 数据库桥（供管理服务器 db-tunnel 连接）
 ```
+
+管理 `/api/` 实际由用户服务器上的 `lxl-admin-regional` 容器提供，经管理服务器的 `lxl-admin-api-relay` SSH 隧道中转，数据库同机直连、无需跨机查询。本机 `lxl-admin-backend`（3001）只承担 `/assets/` 媒体转发。两个后端都部署同一套代码；regional 容器需要 Debian 的 Prisma 引擎（见 schema 的 `binaryTargets`）。
 
 数据库桥使用原服务器已有应用镜像提供 TCP 转发，独立容器 `lxl-admin-db-bridge`，未重启原应用或数据库。数据库端口只监听两台服务器的回环地址。隧道专用 SSH 密钥限制为该端口转发，不允许执行远程命令。
 
-管理服务器仅 root 可读的 `/etc/lxl-admin/backend.env` 保存 DATABASE_URL、OSS 配置和独立 ADMIN_SESSION_SECRET。切勿提交到 Git、复制到前端环境变量或把内容输出到日志。ASSET_DIR 是静态资源目录快照，后续新增目录素材应同步到管理服务器；上传对象仍使用共用 OSS。
+管理服务器仅 root 可读的 `/etc/lxl-admin/backend.env` 保存本机后端的 DATABASE_URL、OSS 配置和独立 ADMIN_SESSION_SECRET；用户服务器 regional 容器使用 `/etc/lxl-admin-regional/backend.env`。两处密钥切勿提交到 Git、复制到前端环境变量或把内容输出到日志。ASSET_DIR 是静态资源目录快照，后续新增目录素材应同步到管理服务器；上传对象仍使用共用 OSS。
 
 FFMPEG_PATH 指向 `/opt/lxl-ffmpeg/ffmpeg`。宿主机部署使用原应用容器中已安装的 Debian FFmpeg 及其依赖和独立加载器，未替换宿主机库。`deploy/export-ffmpeg-runtime.py` 和 wrapper 记录打包方式；更新时应跟随受维护的软件包版本并重新验证转码。Docker 方式直接安装 Alpine ffmpeg。
 
@@ -67,10 +78,10 @@ FFMPEG_PATH 指向 `/opt/lxl-ffmpeg/ffmpeg`。宿主机部署使用原应用容�
 
 ## 后续发布
 
-前端修改在根目录构建后上传 dist 内容；后端修改上传源码后在 Linux 构建。密钥只留在服务器配置中，构建不需要生产数据库连接。
+前端修改在根目录构建后上传 dist 内容；后端在 Linux 上构建后部署到用户服务器的 regional 容器。密钥只留在服务器配置中，构建不需要生产数据库连接。
 
 ```powershell
-# 前端
+# 前端（部署到管理服务器）
 npm ci
 npm test
 npm run build
@@ -78,35 +89,66 @@ tar -czf output/frontend.tar.gz -C dist .
 scp output/frontend.tar.gz deploy/stage-frontend-host.sh root@8.133.23.125:/opt/lxlleague-admin/
 ssh root@8.133.23.125 'bash /opt/lxlleague-admin/stage-frontend-host.sh /opt/lxlleague-admin/frontend.tar.gz'
 
-# 后端：先通过本地测试和构建
+# 后端（部署到用户服务器的 regional 容器）：先通过本地测试和类型检查
 npm --prefix backend ci
 npm --prefix backend test
-npm --prefix backend run build
-npm --prefix backend run test:integration
+npm --prefix backend run typecheck
+
+# 在管理服务器上构建（Linux、Node 24，schema 已含 native + debian-openssl-3.0.x 两个 Prisma 引擎）
 tar --exclude=node_modules --exclude=.next --exclude=.env --exclude=.env.local --exclude=data -czf output/backend-source.tar.gz -C backend .
-scp output/backend-source.tar.gz deploy/stage-backend-host.sh deploy/activate-backend-host.sh root@8.133.23.125:/opt/lxlleague-admin/
-ssh root@8.133.23.125 'bash /opt/lxlleague-admin/stage-backend-host.sh /opt/lxlleague-admin/backend-source.tar.gz'
-# 使用上一步输出的 runtime 路径
-ssh root@8.133.23.125 'bash /opt/lxlleague-admin/activate-backend-host.sh /opt/lxlleague-admin/backend-releases/时间戳/.next/standalone'
+scp output/backend-source.tar.gz root@8.133.23.125:/tmp/backend-source.tar.gz
+ssh root@8.133.23.125 'rm -rf /tmp/lxl-admin-build && mkdir -p /tmp/lxl-admin-build && tar -xzf /tmp/backend-source.tar.gz -C /tmp/lxl-admin-build && cd /tmp/lxl-admin-build && npm ci --no-audit --no-fund && npm run build && tar -czf /tmp/regional-runtime.tar.gz -C /tmp/lxl-admin-build .next/standalone'
+
+# 打包好的 standalone 传到用户服务器，解压到带版本号的 release 目录
+scp root@8.133.23.125:/tmp/regional-runtime.tar.gz regional-runtime.tar.gz
+scp regional-runtime.tar.gz admin@8.220.222.136:/home/admin/regional-runtime.tar.gz
+ssh admin@8.220.222.136 'sudo -n install -d -m 755 /opt/lxl-admin-regional/releases/<feature>-<sha> && sudo -n tar -xzf /home/admin/regional-runtime.tar.gz -C /opt/lxl-admin-regional/releases/<feature>-<sha> && sudo -n chmod -R a+rX /opt/lxl-admin-regional/releases/<feature>-<sha>'
 ```
 
-`activate-backend-host.sh` 在健康检查失败时恢复旧 runtime。更新前记录 `readlink -f /opt/lxlleague-admin/backend-current` 和 `frontend-current` 以便回退。后端密钥无需随每次发布改变，否则会使已有登录失效。
+然后在用户服务器重建 `lxl-admin-regional` 容器（保留旧容器做回退），挂载新 release 并做健康检查：
+
+```bash
+release=/opt/lxl-admin-regional/releases/<feature>-<sha>/.next/standalone
+image=$(docker inspect --format '{{.Image}}' lol-champion-app-1)  # 复用用户站应用镜像
+docker stop lxl-admin-regional && docker rename lxl-admin-regional lxl-admin-regional-prev
+docker run -d --name lxl-admin-regional --restart unless-stopped \
+  --network lol-champion_default --user 1000:1000 --read-only --tmpfs /tmp \
+  --cap-drop=ALL --security-opt no-new-privileges --memory 700m --pids-limit 128 \
+  --env-file /etc/lxl-admin-regional/backend.env \
+  -e NODE_ENV=production -e NEXT_TELEMETRY_DISABLED=1 \
+  -e HOSTNAME=0.0.0.0 -e PORT=3001 -e NODE_OPTIONS=--max-old-space-size=448 \
+  -e VIDEO_OSS_DIRECT_UPLOAD=1 \
+  -p 127.0.0.1:13001:3001 \
+  -v "$release:/runtime:ro" \
+  -v /opt/lxl-admin-regional/media/lxl-assets:/srv/lxl-assets:ro \
+  -v /opt/lxl-admin-regional/media/lxl-uploads:/srv/lxl-uploads:rw \
+  -w /runtime --entrypoint node "$image" server.js
+curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:13001/api/health
+```
+
+健康检查通过后，旧容器 `lxl-admin-regional-prev` 置为 `docker update --restart=no lxl-admin-regional-prev` 并保留，确认无问题后再删除。后端密钥无需随每次发布改变，否则会使已有登录失效。
 
 切换完成后不要执行旧 `stage-host.sh` 覆盖 Nginx，否则可能重新指向用户站点 API。首次迁移用的 `cutover-backend.py` 只用于预期的旧配置，不是每次发布步骤。
 
 ## 运维与回退
 
 ```sh
-systemctl status lxl-admin-db-tunnel lxl-admin-backend
+# 管理服务器：本机后端（/assets/）与两条隧道
+systemctl status lxl-admin-backend lxl-admin-api-relay lxl-admin-db-tunnel
 curl --fail http://127.0.0.1:3001/healthz
 curl --fail http://127.0.0.1:3001/api/health
-journalctl -u lxl-admin-backend -n 50 --no-pager
+curl --fail http://127.0.0.1:13002/api/health   # relay 远端 regional 后端
+
+# 用户服务器：regional 容器（真正服务 /api/）
+docker ps --filter name=lxl-admin-regional
+curl --fail http://127.0.0.1:13001/api/health
+docker logs lxl-admin-regional --tail 50
 ```
 
-`/healthz` 表示进程可响应，`/api/health` 还会读取数据库。配置预检在 backend release 源码目录运行 `node scripts/check-runtime.mjs /etc/lxl-admin/backend.env`，只读、不执行迁移。禁止打印 backend.env。
+`/healthz` 表示进程可响应，`/api/health` 还会读取数据库。配置预检在 backend release 源码目录运行 `node scripts/check-runtime.mjs <env-file>`，只读、不执行迁移。管理服务器本机后端用 `/etc/lxl-admin/backend.env`，用户服务器 regional 容器用 `/etc/lxl-admin-regional/backend.env`。禁止打印 backend.env。
 
-可用 `node scripts/smoke-runtime.mjs /etc/lxl-admin/backend.env` 验证公网 HTTPS、主要只读 API、匿名拒绝和媒体请求。该检查仅在服务器内存中生成短期管理会话，不验证管理员输入的密码，也不重置密码；真实密码登录由隔离集成测试覆盖，生产仍使用现有账号密码。
+可用 `node scripts/smoke-runtime.mjs <env-file>` 验证公网 HTTPS、主要只读 API、匿名拒绝和媒体请求。该检查仅在服务器内存中生成短期管理会话，不验证管理员输入的密码，也不重置密码；真实密码登录由隔离集成测试覆盖，生产仍使用现有账号密码。
 
-仅回退后端版本时重新激活之前的 runtime；仅回退前端时把 frontend-current 指向之前目录。旧用户站 API 已退役，早期 Nginx 代理备份只适用于连同旧用户站镜像一起恢复的场景。回退版本不会恢复已变化的业务数据。
+仅回退后端版本时重建 regional 容器并挂回之前的 release（旧容器一般保留为 `lxl-admin-regional-prev`，恢复时 `docker rename` 回来即可）；仅回退前端时把 frontend-current 指向之前目录。旧用户站 API 已退役，早期 Nginx 代理备份只适用于连同旧用户站镜像一起恢复的场景。回退版本不会恢复已变化的业务数据。
 
 PostgreSQL 表结构迁移仍由用户站仓库维护，用户服务继续提供登录、报名、竞猜、商城、视频播放等功能。
