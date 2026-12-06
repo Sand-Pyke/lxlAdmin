@@ -34,6 +34,7 @@ import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
 import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
 import { CAREER_BACKGROUNDS, findCareerBackground } from '../api/career-backgrounds';
 import { DEFAULT_TITLE_ICON, isUploadedTitleIcon, TITLE_ICONS } from '../api/title-icons';
+import { normalizeTitleBackground, titleForeground } from '../api/title-colors';
 import '@fontsource-variable/noto-serif-sc';
 import '@fontsource/ma-shan-zheng';
 import '@fontsource/zcool-qingke-huangyou';
@@ -64,6 +65,8 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const category = Form.useWatch('category', form) || item?.category || 'AVATAR_FRAME';
   const icon = Form.useWatch('icon', form) || '';
   const titleIcon = Form.useWatch('titleIcon', form) ?? shopFormValues(item).titleIcon;
+  const watchedTitleBackground = Form.useWatch('titleBackground', form);
+  const titleBackground = normalizeTitleBackground(watchedTitleBackground ?? shopFormValues(item).titleBackground);
   const frame = Form.useWatch('avatarFrameStyle', form);
   const effect = Form.useWatch('effectValue', form);
   const font = category === 'FONT' ? findShopFont(effect) : undefined;
@@ -197,6 +200,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                   form.setFieldsValue({
                     icon: '',
                   titleIcon: '',
+                  titleBackground: '',
                     effectValue: value === 'NAMEPLATE' ? 'champion' : '',
                     avatarFrameStyle: value === 'AVATAR_FRAME' ? 'gold' : '',
                     dynamicBg: '',
@@ -265,6 +269,25 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             extra="留空时，新商品默认使用商品名称；已有自定义称号保留原文本。"
           >
             <Input placeholder="例如：ADKING" />
+          </Form.Item>
+        )}
+        {category === 'TITLE' && (
+          <Form.Item label="称号背景颜色" htmlFor="shop-title-background" extra="留空使用默认配色，文字颜色会自动适配。">
+            <Space wrap>
+              <Input
+                aria-label="选择称号背景颜色"
+                type="color"
+                style={{ width: 44, padding: 4 }}
+                value={titleBackground || '#6b3ff5'}
+                onChange={(event) => form.setFieldValue('titleBackground', event.target.value)}
+              />
+              <Form.Item name="titleBackground" noStyle>
+                <Input id="shop-title-background" placeholder="#6B3FF5" maxLength={7} style={{ width: 116 }} />
+              </Form.Item>
+              {watchedTitleBackground && (
+                <Button onClick={() => form.setFieldValue('titleBackground', '')}>恢复默认</Button>
+              )}
+            </Space>
           </Form.Item>
         )}
         {category === 'TITLE' && (
@@ -415,7 +438,17 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
               <img src={frameTemplate.image} alt="商品图片预览" />
             </div>
           ) : category === 'TITLE' ? (
-            <Tag color="gold" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <Tag
+              color={titleBackground ? undefined : 'gold'}
+              style={{
+                display: 'inline-flex', alignItems: 'center', gap: 4,
+                ...(titleBackground && {
+                  background: titleBackground,
+                  color: titleForeground(titleBackground),
+                  borderColor: titleBackground,
+                }),
+              }}
+            >
               <img
                 width={18}
                 height={18}

@@ -4,6 +4,7 @@ import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
 import { NAMEPLATE_STYLES } from '../data/nameplates.ts';
 import { findCareerBackground } from './career-backgrounds.ts';
 import { isUploadedTitleIcon, titleIconMode, TITLE_ICONS } from './title-icons.ts';
+import { normalizeTitleBackground } from './title-colors.ts';
 
 export const SHOP_CATEGORIES = [
   { value: 'AVATAR_FRAME', label: '头像框' },
@@ -31,6 +32,7 @@ export type ShopForm = {
   effectValue: string;
   dynamicBg: string;
   titleIcon: string;
+  titleBackground: string;
 };
 export function imageSource(value?: string) {
   if (!value) return '';
@@ -66,9 +68,10 @@ export function shopFormValues(item?: ShopItem): ShopForm {
     effectValue: '',
     dynamicBg: '',
     titleIcon: '',
+    titleBackground: '',
   };
   if (!item) return defaults;
-  let effect: { type?: string; value?: string } = {};
+  let effect: { type?: string; value?: string; background?: unknown } = {};
   try {
     effect = JSON.parse(item.effectJson || '{}');
   } catch {
@@ -81,6 +84,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
     name: item.name,
     icon: item.icon || '',
     titleIcon: item.category === 'TITLE' ? titleIconMode(item.icon || '') : '',
+    titleBackground: item.category === 'TITLE' ? normalizeTitleBackground(effect?.background) : '',
     description: item.description || '',
     price: item.price,
     durationDays: item.durationDays,
@@ -184,6 +188,10 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
     if (editing && (nextIcon === editing.icon || (!mode && !existingMode))) delete body.icon;
     else body.icon = nextIcon;
     body.effectValue = values.effectValue?.trim() || '';
+    const background = normalizeTitleBackground(values.titleBackground);
+    if (values.titleBackground?.trim() && !background) throw new Error('请输入 #RGB 或 #RRGGBB 色值');
+    if (background !== (editing ? shopFormValues(editing).titleBackground : ''))
+      body.titleBackground = background;
   }
   if (category === 'BACKGROUND') {
     body.dynamicBg = values.dynamicBg || '';

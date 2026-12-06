@@ -839,6 +839,23 @@ function assertTitleIcon(icon: string) {
   }
 }
 
+function parseTitleBackground(value: unknown): string {
+  const hex = typeof value === 'string' ? value.trim().toLowerCase() : null;
+  if (hex === '' || (hex && /^#[\da-f]{6}$/.test(hex))) return hex;
+  if (hex && /^#[\da-f]{3}$/.test(hex)) return `#${[...hex.slice(1)].map((digit) => digit.repeat(2)).join('')}`;
+  throw badRequest('请输入 #RGB 或 #RRGGBB 称号色值');
+}
+
+function titleEffectData(json: string): Record<string, unknown> {
+  try {
+    const effect = JSON.parse(json);
+    if (effect && typeof effect === 'object' && !Array.isArray(effect)) return effect;
+  } catch {
+    // Legacy effects can be missing or malformed.
+  }
+  return {};
+}
+
 /** 管理员：新建商品（分类/图标/名称/价格/时长/描述/效果值）。 */
 export async function adminCreateShopItem(body: Record<string, unknown>) {
   const category = String(body.category ?? 'ITEM_CARD');
@@ -890,6 +907,10 @@ export async function adminCreateShopItem(body: Record<string, unknown>) {
     throw badRequest('时长无效');
 
   const effect = categoryEffect(category, name, effectValue, icon, dynamicBg);
+  if (category === 'TITLE' && body.titleBackground !== undefined) {
+    const background = parseTitleBackground(body.titleBackground);
+    effect.effectJson = JSON.stringify({ ...titleEffectData(effect.effectJson), background });
+  }
 
   // 生成唯一 code：分类小写 + 随机后缀。
   const code = `${category.toLowerCase()}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
@@ -1060,26 +1081,40 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
   }
   if (body.enabled !== undefined) data.enabled = Boolean(body.enabled);
 
-  // 称号文本同步：显式填写称号文本 → 用称号文本；否则称号文本跟随名称（仅当当前称号文本就是旧名称，即未自定义过）。
   if (category === 'TITLE') {
     const effectValue = body.effectValue !== undefined ? String(body.effectValue).trim() : '';
     const newName = body.name !== undefined ? String(body.name).trim() : '';
-    if (effectValue) {
-      data.effectJson = JSON.stringify({ type: 'title', value: effectValue });
-    } else if (newName && existingEffect.value === existing.name) {
-      data.effectJson = JSON.stringify({ type: 'title', value: newName });
-    }
-  }
-
-  if (category === 'TITLE' && icon !== undefined && icon !== existing.icon && existing.groupCode) {
-    const titleIcon = icon;
-    await prisma.$transaction([
-      prisma.shopItem.updateMany({
-        where: { category: 'TITLE', groupCode: existing.groupCode },
-        data: { icon: titleIcon },
-      }),
-      prisma.shopItem.update({ where: { id: itemId }, data }),
-    ]);
+    const background = body.titleBackground === undefined ? undefined : parseTitleBackground(body.titleBackground);
+    const groupIcon = typeof data.icon === 'string' ? data.icon : undefined;
+    const propagate = Boolean(existing.groupCode) && (groupIcon !== undefined || background !== undefined);
+    await prisma.$transaction(async (tx) => {
+      // Lock grouped variants in the same order so a concurrent edit preserves their effects.
+      const variants = await tx.$queryRaw<{ id: number; name: string; effectJson: string }[]>`
+        SELECT id, name, "effectJson" FROM "ShopItem"
+        WHERE id = ${itemId}
+          OR (${propagate} AND category = 'TITLE' AND "groupCode" = ${existing.groupCode})
+        ORDER BY id FOR UPDATE
+      `;
+      for (const variant of variants) {
+        const editing = variant.id === itemId;
+        const current = titleEffectData(variant.effectJson);
+        const priorValue = typeof current.value === 'string' ? current.value : '';
+        const value = editing
+          ? effectValue || (newName && priorValue === variant.name ? newName : priorValue)
+          : priorValue;
+        const patch: Prisma.ShopItemUpdateInput = editing ? { ...data } : {};
+        if (propagate && groupIcon !== undefined) patch.icon = groupIcon;
+        if (background !== undefined || (editing && value !== priorValue)) {
+          patch.effectJson = JSON.stringify({
+            ...current,
+            type: 'title',
+            value: value || (editing && newName) || variant.name,
+            ...(background === undefined ? {} : { background }),
+          });
+        }
+        await tx.shopItem.update({ where: { id: variant.id }, data: patch });
+      }
+    });
   } else {
     await prisma.shopItem.update({ where: { id: itemId }, data });
   }

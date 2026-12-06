@@ -11,6 +11,19 @@ import { CAREER_BACKGROUNDS } from '../src/api/career-backgrounds.ts';
 import { NAMEPLATE_STYLES } from '../src/data/nameplates.ts';
 import { TITLE_ICONS } from '../src/api/title-icons.ts';
 
+test('title background accepts hex colors, preserves untouched colors and supports resetting', () => {
+  const item = {
+    ...shopFormValues(), category: 'TITLE', name: '季赛选手', price: 100,
+    effectJson: '{"type":"title","value":"季赛选手","background":"#18304a"}',
+  };
+  const form = shopFormValues(item);
+  assert.equal(form.titleBackground, '#18304a');
+  assert.equal(Object.hasOwn(shopPayload({ ...form, price: 120 }, item), 'titleBackground'), false);
+  assert.equal(shopPayload({ ...form, titleBackground: '#ABC' }, item).titleBackground, '#aabbcc');
+  assert.equal(shopPayload({ ...form, titleBackground: '' }, item).titleBackground, '');
+  assert.throws(() => shopPayload({ ...form, titleBackground: 'url(a)' }, item), /色值/);
+});
+
 test('title icons round-trip selections and uploads without rewriting legacy icons on a price edit', () => {
   const item = {
     ...shopFormValues(),

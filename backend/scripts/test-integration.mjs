@@ -743,8 +743,10 @@ try {
   console.log('PASS repricing a career background preserves its preset SVG and listing status');
   const { item_id: titleId } = await post('/api/admin/shop/create', cookies.core, {
     category: 'TITLE', name: '测试称号', price: 120, icon: '/assets/title-effects/astral-seal.svg',
+    titleBackground: '#123',
   });
   const titleItem = await db.shopItem.findUniqueOrThrow({ where: { id: titleId } });
+  assert.equal(JSON.parse(titleItem.effectJson).background, '#112233');
   const archivedTitle = await db.shopItem.create({ data: {
     code: 'archived_title', groupCode: titleItem.groupCode, name: titleItem.name,
     category: 'TITLE', price: 200, deleted: true, effectJson: titleItem.effectJson,
@@ -767,6 +769,20 @@ try {
   assert.equal(updatedTitle.item.icon, titleIcon.url);
   assert.equal(updatedTitle.item.price, 200);
   assert.equal(updatedTitle.item.deleted, true);
+  await post(`/api/admin/shop/${titleId}`, cookies.core, { titleBackground: '#78DADC', effectValue: '新版测试称号' });
+  await post(`/api/admin/shop/${titleId}`, cookies.core, { effectValue: '保留配色的称号', price: 140 });
+  assert.deepEqual(JSON.parse((await db.shopItem.findUniqueOrThrow({ where: { id: titleId } })).effectJson), {
+    type: 'title', value: '保留配色的称号', background: '#78dadc',
+  });
+  assert.deepEqual(JSON.parse((await db.shopItem.findUniqueOrThrow({ where: { id: archivedTitle.id } })).effectJson), {
+    type: 'title', value: '测试称号', background: '#78dadc',
+  });
+  assert.equal((await call(`/api/admin/shop/${titleId}`, {
+    cookie: cookies.core, method: 'POST', body: { titleBackground: 'url(https://example.org)' },
+  })).status, 400);
+  await post(`/api/admin/shop/${titleId}`, cookies.core, { titleBackground: '' });
+  assert.equal(JSON.parse((await db.shopItem.findUniqueOrThrow({ where: { id: archivedTitle.id } })).effectJson).background, '');
+  console.log('PASS grouped title background changes and resets preserve other variant effects');
   console.log('PASS uploading a title icon updates the storefront and previously purchased archived variants');
   assert.equal(
     (
