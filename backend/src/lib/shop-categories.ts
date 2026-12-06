@@ -1,13 +1,21 @@
 /** 商城固定分类（前后端共用，无 prisma 依赖）。 */
 
 export type ShopCategory =
-  'AVATAR_FRAME' | 'TITLE' | 'NAMEPLATE' | 'BACKGROUND' | 'FONT' | 'THEME' | 'ITEM_CARD';
+  | 'AVATAR_FRAME'
+  | 'TITLE'
+  | 'NAMEPLATE'
+  | 'BACKGROUND'
+  | 'CAREER_BACKGROUND'
+  | 'FONT'
+  | 'THEME'
+  | 'ITEM_CARD';
 
 export const SHOP_CATEGORIES: { value: ShopCategory; label: string; icon: string }[] = [
   { value: 'AVATAR_FRAME', label: '头像框', icon: '🖼️' },
   { value: 'TITLE', label: '称号', icon: '🏅' },
   { value: 'NAMEPLATE', label: '铭牌', icon: '🎖️' },
   { value: 'BACKGROUND', label: '背景', icon: '🌌' },
+  { value: 'CAREER_BACKGROUND', label: '生涯背景', icon: '🛡️' },
   { value: 'FONT', label: '字体', icon: '🔤' },
   { value: 'THEME', label: '主题', icon: '🎨' },
   { value: 'ITEM_CARD', label: '道具卡', icon: '🛡️' },

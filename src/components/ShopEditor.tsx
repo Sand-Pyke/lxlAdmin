@@ -32,6 +32,7 @@ import { AVATAR_FRAMES, SHOP_AVATAR_FRAME_PRESETS, findAvatarFrame } from '../da
 import { NAMEPLATE_STYLES, SHOP_NAMEPLATE_PRESETS, nameplateImage } from '../data/nameplates';
 import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
 import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
+import { CAREER_BACKGROUNDS, findCareerBackground } from '../api/career-backgrounds';
 import '@fontsource-variable/noto-serif-sc';
 import '@fontsource/ma-shan-zheng';
 import '@fontsource/zcool-qingke-huangyou';
@@ -115,20 +116,23 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const busy = save.isPending || upload.isPending;
   const frameTemplate = SHOP_AVATAR_FRAME_PRESETS.find((preset) => preset.value === frame);
   const customImage =
-    category === 'BACKGROUND'
+    category !== 'CAREER_BACKGROUND' &&
+    (category === 'BACKGROUND'
       ? !dynamic
       : category === 'AVATAR_FRAME'
         ? !frame
         : category === 'NAMEPLATE'
           ? effect === 'custom'
-          : true;
+          : true);
   const preview =
-    category === 'AVATAR_FRAME' && frame
-      ? frameTemplate?.image || findAvatarFrame(frame)?.image
-      : category === 'NAMEPLATE' && effect !== 'custom'
-        ? SHOP_NAMEPLATE_PRESETS.find((plate) => plate.value === effect)?.image ||
-          nameplateImage(effect || 'champion')
-        : imageSource(icon);
+    category === 'CAREER_BACKGROUND'
+      ? findCareerBackground(effect)?.image
+      : category === 'AVATAR_FRAME' && frame
+        ? frameTemplate?.image || findAvatarFrame(frame)?.image
+        : category === 'NAMEPLATE' && effect !== 'custom'
+          ? SHOP_NAMEPLATE_PRESETS.find((plate) => plate.value === effect)?.image ||
+            nameplateImage(effect || 'champion')
+          : imageSource(icon);
   return (
     <Modal
       open
@@ -179,7 +183,9 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                 virtual={false}
                 disabled={Boolean(item)}
                 options={[
-                  ...SHOP_CATEGORIES,
+                  ...SHOP_CATEGORIES.filter(
+                    (option) => option.value !== 'CAREER_BACKGROUND' || item?.category === option.value,
+                  ),
                   ...(item?.category === 'THEME'
                     ? [{ value: 'THEME', label: '主题（历史商品）' }]
                     : []),
@@ -265,6 +271,15 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             rules={[{ required: true, message: '请选择字体样式' }]}
           >
             <Select options={SHOP_FONTS} placeholder="请选择字体样式" />
+          </Form.Item>
+        )}
+        {category === 'CAREER_BACKGROUND' && (
+          <Form.Item
+            name="effectValue"
+            label="生涯背景样式"
+            rules={[{ required: true, message: '请选择生涯背景样式' }]}
+          >
+            <Select options={CAREER_BACKGROUNDS} placeholder="请选择生涯背景样式" />
           </Form.Item>
         )}
         {category === 'BACKGROUND' && (
@@ -357,7 +372,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
           />
         )}
         <div
-          className={`shop-preview ${category === 'NAMEPLATE' ? 'shop-preview-wide' : ''}`}
+          className={`shop-preview ${category === 'NAMEPLATE' || category === 'CAREER_BACKGROUND' ? 'shop-preview-wide' : ''}`}
           aria-label="商品预览"
         >
           {font ? (

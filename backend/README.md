@@ -78,16 +78,15 @@ FFMPEG_PATH 指向 `/opt/lxl-ffmpeg/ffmpeg`。宿主机部署使用原应用容�
 
 ## 后续发布
 
-前端修改在根目录构建后上传 dist 内容；后端在 Linux 上构建后部署到用户服务器的 regional 容器。密钥只留在服务器配置中，构建不需要生产数据库连接。
+前端在仓库根目录构建。后端在 Linux 上构建一次，将同一份 standalone 产物发布到用户服务器的 regional 容器和管理服务器的本机后端。后端和静态资源先就绪，再切换前端。构建不需要生产数据库连接。
 
 ```powershell
-# 前端（部署到管理服务器）
+# 前端（先构建，等后端就绪后切换）
 npm ci
 npm test
 npm run build
+New-Item -ItemType Directory -Force output | Out-Null
 tar -czf output/frontend.tar.gz -C dist .
-scp output/frontend.tar.gz deploy/stage-frontend-host.sh root@8.133.23.125:/opt/lxlleague-admin/
-ssh root@8.133.23.125 'bash /opt/lxlleague-admin/stage-frontend-host.sh /opt/lxlleague-admin/frontend.tar.gz'
 
 # 后端（部署到用户服务器的 regional 容器）：先通过本地测试和类型检查
 npm --prefix backend ci
@@ -126,7 +125,26 @@ docker run -d --name lxl-admin-regional --restart unless-stopped \
 curl --fail --retry 20 --retry-connrefused --retry-delay 1 http://127.0.0.1:13001/api/health
 ```
 
-健康检查通过后，旧容器 `lxl-admin-regional-prev` 置为 `docker update --restart=no lxl-admin-regional-prev` 并保留，确认无问题后再删除。后端密钥无需随每次发布改变，否则会使已有登录失效。
+若 `lxl-admin-regional-prev` 已存在，先用上一版的 release 名称重命名该容器，再切换。健康检查通过后，对本次停用的旧容器执行 `docker update --restart=no lxl-admin-regional-prev` 并保留。后端密钥沿用现有配置。
+
+在管理服务器上把同一份产物解压到单独的 release 目录，激活本机后端，并检查隧道和素材。`<release>` 使用实际发布标识。
+
+```bash
+release=/opt/lxlleague-admin/backend-releases/<release>
+install -d -m 755 "$release"
+tar -xzf /tmp/regional-runtime.tar.gz -C "$release"
+bash /opt/lxlleague-admin/activate-backend-host.sh "$release/.next/standalone"
+curl --fail http://127.0.0.1:13002/api/health
+```
+
+从本地上传 `deploy/activate-backend-host.sh` 到管理服务器的 `/opt/lxlleague-admin/` 后执行上面的命令。将用户端同版本的 `public/assets/career-backgrounds/` 同步到管理服务器 `ASSET_DIR` 对应目录，再检查部署入口并切换前端。
+
+```powershell
+curl.exe --fail --silent --show-error --output NUL https://8.133.23.125/assets/career-backgrounds/solar-crown.svg
+scp output/frontend.tar.gz deploy/stage-frontend-host.sh root@8.133.23.125:/opt/lxlleague-admin/
+ssh root@8.133.23.125 'bash /opt/lxlleague-admin/stage-frontend-host.sh /opt/lxlleague-admin/frontend.tar.gz'
+curl.exe --fail --silent --show-error https://8.133.23.125/api/health
+```
 
 切换完成后不要执行旧 `stage-host.sh` 覆盖 Nginx，否则可能重新指向用户站点 API。首次迁移用的 `cutover-backend.py` 只用于预期的旧配置，不是每次发布步骤。
 

@@ -1,3 +1,5 @@
+import { CAREER_BACKGROUNDS, findCareerBackground } from '@/lib/career-backgrounds';
+
 /** 报名铭牌：内置设计与后台上传的横幅共用一套展示和校验。 */
 export const NAMEPLATES = [
   { value: 'champion', label: '冠军之冠', image: '/assets/nameplates/champion.svg', price: 80 },
@@ -39,7 +41,7 @@ export const ANIMATED_NAMEPLATES = [
   },
 ] as const;
 
-export const NAMEPLATE_STYLES = [...NAMEPLATES, ...ANIMATED_NAMEPLATES] as const;
+export const NAMEPLATE_STYLES = [...NAMEPLATES, ...ANIMATED_NAMEPLATES, ...CAREER_BACKGROUNDS] as const;
 
 export function isAnimatedNameplate(value: string) {
   return ANIMATED_NAMEPLATES.some((plate) => plate.value === value || plate.image === value);
@@ -62,11 +64,9 @@ export function nameplateImage(value: string) {
 export function nameplateValue(effectJson: string) {
   try {
     const effect = JSON.parse(effectJson) as { type?: unknown; value?: unknown };
-    return effect.type === 'nameplate' &&
-      typeof effect.value === 'string' &&
-      nameplateImage(effect.value)
-      ? effect.value
-      : '';
+    if (typeof effect.value !== 'string') return '';
+    if (effect.type === 'career_background') return findCareerBackground(effect.value)?.value ?? '';
+    return effect.type === 'nameplate' && nameplateImage(effect.value) ? effect.value : '';
   } catch {
     return '';
   }

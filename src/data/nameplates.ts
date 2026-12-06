@@ -1,3 +1,5 @@
+import { CAREER_BACKGROUNDS } from '../api/career-backgrounds.ts';
+
 /** 报名铭牌：内置设计与后台上传的横幅共用一套展示和校验。 */
 export const NAMEPLATES = [
   { value: 'champion', label: '冠军之冠', image: '/assets/nameplates/champion.svg', price: 80 },
@@ -39,7 +41,7 @@ export const ANIMATED_NAMEPLATES = [
   },
 ] as const;
 
-export const NAMEPLATE_STYLES = [...NAMEPLATES, ...ANIMATED_NAMEPLATES] as const;
+export const NAMEPLATE_STYLES = [...NAMEPLATES, ...ANIMATED_NAMEPLATES, ...CAREER_BACKGROUNDS] as const;
 
 // These templates are uploaded as shop images so existing user clients can render them.
 export const SHOP_NAMEPLATE_PRESETS = [

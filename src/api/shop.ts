@@ -2,12 +2,14 @@ import { findShopFont } from './shop-fonts.ts';
 import type { ShopItem } from './types';
 import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
 import { NAMEPLATE_STYLES } from '../data/nameplates.ts';
+import { findCareerBackground } from './career-backgrounds.ts';
 
 export const SHOP_CATEGORIES = [
   { value: 'AVATAR_FRAME', label: '头像框' },
   { value: 'TITLE', label: '称号' },
   { value: 'NAMEPLATE', label: '铭牌' },
   { value: 'BACKGROUND', label: '背景' },
+  { value: 'CAREER_BACKGROUND', label: '生涯背景' },
   { value: 'FONT', label: '字体' },
   { value: 'ITEM_CARD', label: '道具卡' },
 ];
@@ -91,7 +93,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
         ? NAMEPLATE_STYLES.some((style) => style.value === value)
           ? value
           : 'custom'
-        : ['TITLE', 'FONT'].includes(item.category)
+        : ['TITLE', 'FONT', 'CAREER_BACKGROUND'].includes(item.category)
           ? value
           : '',
     dynamicBg: item.category === 'BACKGROUND' && value.startsWith('fx:') ? value.slice(3) : '',
@@ -151,6 +153,12 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
     const font = findShopFont(values.effectValue);
     if (!font) throw new Error('请选择字体样式');
     body.effectValue = font.value;
+  }
+  if (category === 'CAREER_BACKGROUND') {
+    const preset = findCareerBackground(values.effectValue);
+    if (!preset) throw new Error('请选择生涯背景样式');
+    body.effectValue = preset.value;
+    body.icon = preset.image;
   }
   if (category === 'TITLE') body.effectValue = values.effectValue?.trim() || '';
   if (category === 'BACKGROUND') {

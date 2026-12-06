@@ -8,6 +8,10 @@ export const SHOP_FONTS = [
   },
   { value: 'zcool-kuaile', label: '站酷快乐体', family: '"ZCOOL KuaiLe", sans-serif' },
   { value: 'long-cang', label: '龙藏体', family: '"Long Cang", cursive' },
+  { value: 'font-aurora', label: '极光幻彩', family: '"ZCOOL QingKe HuangYou", sans-serif' },
+  { value: 'font-magma', label: '熔岩裂变', family: '"Long Cang", cursive' },
+  { value: 'font-prism', label: '棱镜脉冲', family: '"ZCOOL KuaiLe", sans-serif' },
+  { value: 'font-cyan', label: '电光青', family: '"Noto Serif SC Variable", serif' },
 ];
 
 export function findShopFont(value: unknown) {

@@ -13,6 +13,7 @@ import {
   isValidDynamicBackground,
 } from '@/lib/dynamic-backgrounds';
 import { findShopFont } from '@/lib/shop-fonts';
+import { findCareerBackground } from '@/lib/career-backgrounds';
 import { canClaimItem, claimEligibilityText, SHOP_CATEGORIES } from '@/lib/shop-categories';
 import { FEE_CARD_CODE, FEE_CARD_EFFECT, FEE_CARD_PURCHASE_CAP } from '@/lib/fee-reduction';
 import { NAMEPLATES, NAMEPLATE_STYLES, nameplateImage, nameplateValue } from '@/lib/nameplates';
@@ -754,6 +755,15 @@ function categoryEffect(
   const value = (effectValue ?? '').trim();
   const iconImage = icon && (icon.startsWith('http') || icon.startsWith('/')) ? icon : '';
   switch (category) {
+    case 'CAREER_BACKGROUND': {
+      const preset = findCareerBackground(value);
+      if (!preset) throw badRequest('请选择有效的生涯背景样式');
+      return {
+        icon: preset.image,
+        effectType: 'DECORATION',
+        effectJson: JSON.stringify({ type: 'career_background', value: preset.value }),
+      };
+    }
     case 'FONT': {
       const font = findShopFont(value);
       if (!font) throw badRequest('字体样式无效');
@@ -765,7 +775,9 @@ function categoryEffect(
     case 'NAMEPLATE': {
       const plate = value === 'custom' ? iconImage : value || 'champion';
       if (!nameplateImage(plate)) throw badRequest('铭牌请选择内置样式，或上传自定义横幅图片');
+      const preset = findCareerBackground(plate);
       return {
+        ...(preset ? { icon: preset.image } : {}),
         effectType: 'DECORATION',
         effectJson: JSON.stringify({ type: 'nameplate', value: plate }),
       };
@@ -868,7 +880,7 @@ export async function adminCreateShopItem(body: Record<string, unknown>) {
   if (durationDays !== null && (!Number.isInteger(durationDays) || durationDays <= 0))
     throw badRequest('时长无效');
 
-  const { effectType, effectJson } = categoryEffect(category, name, effectValue, icon, dynamicBg);
+  const effect = categoryEffect(category, name, effectValue, icon, dynamicBg);
 
   // 生成唯一 code：分类小写 + 随机后缀。
   const code = `${category.toLowerCase()}_${Date.now().toString(36)}${Math.floor(Math.random() * 1000)}`;
@@ -881,8 +893,7 @@ export async function adminCreateShopItem(body: Record<string, unknown>) {
       description,
       price,
       durationDays,
-      effectType,
-      effectJson,
+      ...effect,
       // 后台新建商品默认独立成组（groupCode 唯一），保证「已拥有」按组判断。
       groupCode: code,
       eligibleMinUserId,
@@ -916,6 +927,8 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
     if (!SHOP_CATEGORIES.some((entry) => entry.value === category)) throw badRequest('分类无效');
     if (category !== existing.category && [category, existing.category].includes('FONT'))
       throw badRequest('不能更改字体商品的分类');
+    if (category !== existing.category && [category, existing.category].includes('CAREER_BACKGROUND'))
+      throw badRequest('不能更改生涯背景商品的分类');
     data.category = category;
   }
   let icon: string | undefined;
@@ -925,6 +938,10 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
   }
   if (category === 'FONT' && body.effectValue !== undefined) {
     Object.assign(data, categoryEffect(category, existing.name, String(body.effectValue)));
+  }
+  if (category === 'CAREER_BACKGROUND') {
+    const style = body.effectValue ?? existingEffect.value;
+    Object.assign(data, categoryEffect(category, existing.name, String(style)));
   }
   if (category === 'NAMEPLATE') {
     const previousStyle = NAMEPLATE_STYLES.some((plate) => plate.value === existingEffect.value)

@@ -17,34 +17,30 @@
 
 ## 本地开发
 
-使用 Node.js 24。在仓库根目录安装前端及后端依赖：
+使用 Node.js 24。首次检出后，在仓库根目录安装依赖：
 
 ```powershell
 npm ci
 npm --prefix backend ci
-Copy-Item .env.example .env
-Copy-Item backend/.env.example backend/.env
 ```
 
-在 `backend/.env` 填写开发数据库、独立 ADMIN_SESSION_SECRET 及媒体目录，然后在两个终端分别启动：
-
-```powershell
-npm run dev:api
-```
+启动用户端的 Docker 开发数据库后，在管理端根目录执行：
 
 ```powershell
 npm run dev
 ```
 
-前端访问 http://127.0.0.1:5174，默认代理到 http://127.0.0.1:3001。`BACKEND_ORIGIN` 只用于 Vite 服务端代理，不进入浏览器构建。生产模式 Cookie 要求 HTTPS，本地开发模式可以使用 HTTP。开发写操作应使用独立测试数据库。
+访问 [本地管理端](http://127.0.0.1:5174)。这个命令同时启动管理前端和管理 API，并把浏览器请求代理到本机 API（默认端口 3001）。用户端服务继续独立运行，两端用同一套开发账号和数据库数据。按 Ctrl+C 停止管理端的两个进程。
+
+默认从同级 `../lxlleague/.env` 读取数据库连接，并复用该仓库的静态资源和上传目录。目录不同时可在管理端根目录的 `.env` 设置 `LXL_USER_DIR`。需要单独指定数据库、API 端口、媒体目录或会话密钥时，使用 `backend/.env`，模板见 `backend/.env.example`。首次启动会自动保存独立的本地管理会话密钥，供后续重启复用。
 
 ## 验证
 
 ```powershell
 npm test
 npm run build
-npm run test:api
-npm run build:api
+npm --prefix backend test
+npm --prefix backend run build
 npm --prefix backend run test:integration
 ```
 
@@ -54,9 +50,11 @@ npm --prefix backend run test:integration
 
 ## 部署与后续更新
 
-完整的生产拓扑、服务器配置、前后端发布命令、健康检查和回退步骤见 [backend/README.md](backend/README.md)。只修改 UI 时发布前端即可；修改 `backend/` 时构建并发布后端。代码可按正常流程提交 GitHub，数据库密码、OSS 密钥及会话密钥仅保存在服务器（管理服务器 `/etc/lxl-admin/backend.env`、用户服务器 `/etc/lxl-admin-regional/backend.env`），不进入仓库。
+完整的前后端发布命令、健康检查和回退步骤见 [后端部署说明](backend/README.md#后续发布)。只修改 UI 时发布静态前端。修改 `backend/` 时，构建同一份 Linux 后端产物，先更新用户服务器的 `lxl-admin-regional`，再更新管理服务器的 `lxl-admin-backend`。两处健康检查通过后再切换静态前端。数据库密码、OSS 密钥及会话密钥保存在服务器的环境文件中，发布时沿用现有配置。
 
 当前 Nginx 将 `/api/` 经 `lxl-admin-api-relay` SSH 隧道转发到用户服务器上的 `lxl-admin-regional` 容器，`/assets/` 转发到本机独立后端；`frontend-current` 选择前端运行版本。数据库仍由用户服务器维护，不迁表、不搬迁数据库内容。
+
+商城的十款动态铭牌使用 `/assets/career-backgrounds/` 下的 SVG。发布管理端时把用户端同版本的该目录同步到管理服务器的 `ASSET_DIR`，并通过管理站 HTTPS 检查素材。现有商品归入「铭牌」由用户端 `202612060003_classify_career_nameplates` 迁移处理，在用户端发布时应用。
 
 原先直接代理用户站点 API 的文档保留在 [历史部署说明](docs/frontend-proxy-legacy.md)，仅供迁移前版本回退参考。独立后端切换后不要使用旧 `stage-host.sh` 覆盖当前 Nginx 配置。
 
@@ -67,6 +65,6 @@ src/             管理前端、API 客户端和权限界面
 backend/         独立管理 API、业务服务、Prisma schema 和隔离测试
 config/          Vite 开发代理
 deploy/          宿主机部署、数据库桥、隧道及回退工具
-scripts/         一次性导入工具
+scripts/         本地联调启动和一次性导入工具
 tests/           前端单元和浏览器测试
 ```
