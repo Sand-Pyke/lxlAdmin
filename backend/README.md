@@ -110,7 +110,7 @@ ssh admin@8.220.222.136 'sudo -n install -d -m 755 /opt/lxl-admin-regional/relea
 release=/opt/lxl-admin-regional/releases/<feature>-<sha>/.next/standalone
 image=$(docker inspect --format '{{.Image}}' lol-champion-app-1)  # 复用用户站应用镜像
 docker stop lxl-admin-regional && docker rename lxl-admin-regional lxl-admin-regional-prev
-docker run -d --name lxl-admin-regional --restart unless-stopped \
+sudo -n docker run -d --name lxl-admin-regional --restart unless-stopped \
   --network lol-champion_default --user 1000:1000 --read-only --tmpfs /tmp \
   --cap-drop=ALL --security-opt no-new-privileges --memory 700m --pids-limit 128 \
   --env-file /etc/lxl-admin-regional/backend.env \
