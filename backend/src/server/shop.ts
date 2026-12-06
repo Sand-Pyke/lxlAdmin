@@ -829,6 +829,16 @@ function assertFreePriceAllowed(price: number, min: number | null, max: number |
     throw badRequest('0 币仅限设置了领取资格的限定商品');
 }
 
+function assertTitleIcon(icon: string) {
+  if (
+    icon &&
+    !/^\/assets\/title-effects\/(?:astral-seal|tidal-compass|orchid-prism|ember-wing|jade-knot|thunder-crest)\.svg$/.test(icon) &&
+    !/^\/assets\/shop-icons\/[\w-]+\.(?:svg|png|webp|gif|jpe?g)$/i.test(icon)
+  ) {
+    throw badRequest('称号图标请选择内置样式或上传图片');
+  }
+}
+
 /** 管理员：新建商品（分类/图标/名称/价格/时长/描述/效果值）。 */
 export async function adminCreateShopItem(body: Record<string, unknown>) {
   const category = String(body.category ?? 'ITEM_CARD');
@@ -837,6 +847,7 @@ export async function adminCreateShopItem(body: Record<string, unknown>) {
   const name = String(body.name ?? '').trim();
   if (!name) throw badRequest('请填写商品名称');
   let icon = String(body.icon ?? '').trim();
+  if (category === 'TITLE') assertTitleIcon(icon);
   const description = String(body.description ?? '').trim();
   let effectValue = String(body.effectValue ?? '').trim();
   if (category === 'AVATAR_FRAME' && body.avatarFrameStyle !== undefined) {
@@ -909,6 +920,7 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
       category: true,
       effectJson: true,
       icon: true,
+      groupCode: true,
       name: true,
       price: true,
       eligibleMinUserId: true,
@@ -932,7 +944,15 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
   let icon: string | undefined;
   if (body.icon !== undefined) {
     icon = String(body.icon);
-    data.icon = icon;
+    if (category === 'TITLE') {
+      icon = icon.trim();
+      if (icon !== existing.icon) {
+        assertTitleIcon(icon);
+        data.icon = icon;
+      }
+    } else {
+      data.icon = icon;
+    }
   }
   if (category === 'FONT' && body.effectValue !== undefined) {
     Object.assign(data, categoryEffect(category, existing.name, String(body.effectValue)));
@@ -1051,7 +1071,18 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
     }
   }
 
-  await prisma.shopItem.update({ where: { id: itemId }, data });
+  if (category === 'TITLE' && icon !== undefined && icon !== existing.icon && existing.groupCode) {
+    const titleIcon = icon;
+    await prisma.$transaction([
+      prisma.shopItem.updateMany({
+        where: { category: 'TITLE', groupCode: existing.groupCode },
+        data: { icon: titleIcon },
+      }),
+      prisma.shopItem.update({ where: { id: itemId }, data }),
+    ]);
+  } else {
+    await prisma.shopItem.update({ where: { id: itemId }, data });
+  }
   if (frameWearerPatch) {
     await prisma.user.updateMany({
       where: { avatarFrame: frameWearerPatch.oldValue },

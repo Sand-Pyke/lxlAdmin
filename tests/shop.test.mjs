@@ -9,6 +9,29 @@ import {
 import { rechargeBody } from '../src/api/recharge.ts';
 import { CAREER_BACKGROUNDS } from '../src/api/career-backgrounds.ts';
 import { NAMEPLATE_STYLES } from '../src/data/nameplates.ts';
+import { TITLE_ICONS } from '../src/api/title-icons.ts';
+
+test('title icons round-trip selections and uploads without rewriting legacy icons on a price edit', () => {
+  const item = {
+    ...shopFormValues(),
+    category: 'TITLE',
+    name: '赛季预言家',
+    price: 100,
+    icon: '🏅',
+    effectJson: '{"type":"title","value":"赛季预言家"}',
+  };
+  const legacy = shopFormValues(item);
+  assert.equal(Object.hasOwn(shopPayload(legacy, item), 'icon'), false);
+  for (const preset of TITLE_ICONS) {
+    assert.equal(shopPayload({ ...legacy, titleIcon: preset.value }, item).icon, preset.value);
+    assert.equal(shopFormValues({ ...item, icon: preset.value }).titleIcon, preset.value);
+  }
+  const upload = '/assets/shop-icons/u1_2.svg';
+  assert.equal(shopFormValues({ ...item, icon: upload }).titleIcon, 'custom');
+  assert.equal(shopPayload({ ...legacy, titleIcon: 'custom', icon: upload }, item).icon, upload);
+  assert.equal(shopPayload(legacy, { ...item, icon: upload }).icon, '');
+  assert.throws(() => shopPayload({ ...legacy, titleIcon: 'custom', icon: '//example.org/icon.svg' }, item), /上传/);
+});
 
 test('career backgrounds have separate presets and can be repriced without changing their SVG', () => {
   for (const preset of CAREER_BACKGROUNDS) {

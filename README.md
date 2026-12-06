@@ -56,6 +56,8 @@ npm --prefix backend run test:integration
 
 商城的十款「生涯背景」使用 `/assets/career-backgrounds/` 下的 SVG。发布管理端时把用户端同版本的该目录同步到管理服务器的 `ASSET_DIR`，并通过管理站 HTTPS 检查素材。用户端发布时应用 `202612060004_split_career_backgrounds`，将这十款商品从「铭牌」迁回「生涯背景」，并迁移已有的有效佩戴记录。
 
+称号内置图标使用用户端的 `/assets/title-effects/`，发布管理端时也需同步该目录。自定义图标沿用共用 OSS 的 `/assets/shop-icons/` 上传与读取流程。
+
 原先直接代理用户站点 API 的文档保留在 [历史部署说明](docs/frontend-proxy-legacy.md)，仅供迁移前版本回退参考。独立后端切换后不要使用旧 `stage-host.sh` 覆盖当前 Nginx 配置。
 
 ## 目录

@@ -741,6 +741,33 @@ try {
     { price: 100, icon: nameplate.icon, effectJson: nameplate.effectJson, enabled: false },
   );
   console.log('PASS repricing a career background preserves its preset SVG and listing status');
+  const { item_id: titleId } = await post('/api/admin/shop/create', cookies.core, {
+    category: 'TITLE', name: '测试称号', price: 120, icon: '/assets/title-effects/astral-seal.svg',
+  });
+  const titleItem = await db.shopItem.findUniqueOrThrow({ where: { id: titleId } });
+  const archivedTitle = await db.shopItem.create({ data: {
+    code: 'archived_title', groupCode: titleItem.groupCode, name: titleItem.name,
+    category: 'TITLE', price: 200, deleted: true, effectJson: titleItem.effectJson,
+  } });
+  const ownedTitle = await db.userInventory.create({ data: { itemId: archivedTitle.id, userId: target.id } });
+  const form = new FormData();
+  form.set('file', new Blob([
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><circle cx="16" cy="16" r="10" fill="gold"/></svg>',
+  ], { type: 'image/svg+xml' }), 'title.svg');
+  const uploaded = await fetch(`${base}/api/admin/shop/upload-icon`, {
+    method: 'POST', body: form,
+    headers: { cookie: cookies.core, 'x-forwarded-host': 'admin.fixture', 'x-forwarded-proto': 'https', origin: 'https://admin.fixture' },
+  });
+  const titleIcon = await uploaded.json();
+  assert.equal(uploaded.status, 200, JSON.stringify(titleIcon));
+  assert.equal((await call(titleIcon.url)).headers.get('content-type'), 'image/svg+xml');
+  await post(`/api/admin/shop/${titleId}`, cookies.core, { icon: titleIcon.url });
+  assert.equal((await db.shopItem.findUniqueOrThrow({ where: { id: titleId } })).icon, titleIcon.url);
+  const updatedTitle = await db.userInventory.findUniqueOrThrow({ where: { id: ownedTitle.id }, include: { item: true } });
+  assert.equal(updatedTitle.item.icon, titleIcon.url);
+  assert.equal(updatedTitle.item.price, 200);
+  assert.equal(updatedTitle.item.deleted, true);
+  console.log('PASS uploading a title icon updates the storefront and previously purchased archived variants');
   assert.equal(
     (
       await call('/api/admin/points/recharge', {

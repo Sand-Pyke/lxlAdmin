@@ -3,6 +3,7 @@ import type { ShopItem } from './types';
 import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
 import { NAMEPLATE_STYLES } from '../data/nameplates.ts';
 import { findCareerBackground } from './career-backgrounds.ts';
+import { isUploadedTitleIcon, titleIconMode, TITLE_ICONS } from './title-icons.ts';
 
 export const SHOP_CATEGORIES = [
   { value: 'AVATAR_FRAME', label: '头像框' },
@@ -29,6 +30,7 @@ export type ShopForm = {
   avatarFrameStyle: string;
   effectValue: string;
   dynamicBg: string;
+  titleIcon: string;
 };
 export function imageSource(value?: string) {
   if (!value) return '';
@@ -63,6 +65,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
     avatarFrameStyle: 'gold',
     effectValue: '',
     dynamicBg: '',
+    titleIcon: '',
   };
   if (!item) return defaults;
   let effect: { type?: string; value?: string } = {};
@@ -77,6 +80,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
     category: item.category,
     name: item.name,
     icon: item.icon || '',
+    titleIcon: item.category === 'TITLE' ? titleIconMode(item.icon || '') : '',
     description: item.description || '',
     price: item.price,
     durationDays: item.durationDays,
@@ -170,7 +174,17 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
       body.icon = preset.image;
     }
   }
-  if (category === 'TITLE') body.effectValue = values.effectValue?.trim() || '';
+  if (category === 'TITLE') {
+    const mode = values.titleIcon || '';
+    if (mode === 'custom' && !isUploadedTitleIcon(icon)) throw new Error('请先上传称号图标');
+    if (mode && mode !== 'custom' && !TITLE_ICONS.some((preset) => preset.value === mode))
+      throw new Error('请选择有效的称号图标');
+    const nextIcon = mode === 'custom' ? icon : mode;
+    const existingMode = editing && titleIconMode(editing.icon || '');
+    if (editing && (nextIcon === editing.icon || (!mode && !existingMode))) delete body.icon;
+    else body.icon = nextIcon;
+    body.effectValue = values.effectValue?.trim() || '';
+  }
   if (category === 'BACKGROUND') {
     body.dynamicBg = values.dynamicBg || '';
     if (!values.dynamicBg && !imageSource(icon)) throw new Error('请选择动态背景或上传背景图片');

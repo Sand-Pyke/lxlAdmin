@@ -33,6 +33,7 @@ import { NAMEPLATE_STYLES, SHOP_NAMEPLATE_PRESETS, nameplateImage } from '../dat
 import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
 import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
 import { CAREER_BACKGROUNDS, findCareerBackground } from '../api/career-backgrounds';
+import { DEFAULT_TITLE_ICON, isUploadedTitleIcon, TITLE_ICONS } from '../api/title-icons';
 import '@fontsource-variable/noto-serif-sc';
 import '@fontsource/ma-shan-zheng';
 import '@fontsource/zcool-qingke-huangyou';
@@ -62,6 +63,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const { message } = App.useApp();
   const category = Form.useWatch('category', form) || item?.category || 'AVATAR_FRAME';
   const icon = Form.useWatch('icon', form) || '';
+  const titleIcon = Form.useWatch('titleIcon', form) ?? shopFormValues(item).titleIcon;
   const frame = Form.useWatch('avatarFrameStyle', form);
   const effect = Form.useWatch('effectValue', form);
   const font = category === 'FONT' ? findShopFont(effect) : undefined;
@@ -123,7 +125,9 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
         ? !frame
         : category === 'NAMEPLATE'
           ? effect === 'custom'
-          : true);
+          : category === 'TITLE'
+            ? titleIcon === 'custom'
+            : true);
   const preview =
     category === 'CAREER_BACKGROUND'
       ? findCareerBackground(effect)?.image
@@ -192,6 +196,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                   upload.reset();
                   form.setFieldsValue({
                     icon: '',
+                  titleIcon: '',
                     effectValue: value === 'NAMEPLATE' ? 'champion' : '',
                     avatarFrameStyle: value === 'AVATAR_FRAME' ? 'gold' : '',
                     dynamicBg: '',
@@ -262,6 +267,34 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             <Input placeholder="例如：ADKING" />
           </Form.Item>
         )}
+        {category === 'TITLE' && (
+          <Form.Item
+            name="titleIcon"
+            label="称号图标"
+            extra="更新后，商城、背包和已佩戴的称号会使用新图标。"
+          >
+            <Select
+              virtual={false}
+              options={[
+                { value: '', label: '默认 · 星辉印章' },
+                ...TITLE_ICONS,
+                { value: 'custom', label: '上传自定义图标' },
+              ]}
+              optionRender={({ value, label }) => (
+                <Space>
+                  {value !== 'custom' && (
+                    <img width={20} height={20} src={String(value || DEFAULT_TITLE_ICON)} alt="" />
+                  )}
+                  {label}
+                </Space>
+              )}
+              onChange={(value) => {
+                upload.reset();
+                if (value === 'custom' && !isUploadedTitleIcon(icon)) form.setFieldValue('icon', '');
+              }}
+            />
+          </Form.Item>
+        )}
         {category === 'FONT' && (
           <Form.Item
             name="effectValue"
@@ -312,7 +345,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
         )}
         {customImage && (
           <>
-            <Form.Item label="商品图片">
+            <Form.Item label={category === 'TITLE' ? '自定义图标' : '商品图片'}>
               <Space wrap>
                 <Permit permission="shop.upload">
                   <Upload
@@ -342,10 +375,11 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                 )}
               </Space>
               <p className="shop-help">
-                支持 JPG / PNG / GIF / WebP / SVG，单张不超过 5MB。铭牌建议使用 1000 × 160 横幅。
+                支持 JPG / PNG / GIF / WebP / SVG，单张不超过 5MB。
+                {category === 'TITLE' ? ' 建议上传透明底的方形图标。' : category === 'NAMEPLATE' ? ' 铭牌建议使用 1000 × 160 横幅。' : ''}
               </p>
             </Form.Item>
-            <Form.Item name="icon" label="图片地址或图标">
+            <Form.Item name="icon" label="图片地址或图标" hidden={category === 'TITLE'}>
               <Input placeholder="上传后自动填写，也可保留现有图标" />
             </Form.Item>
           </>
@@ -380,12 +414,21 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
               <span aria-hidden="true">LXL</span>
               <img src={frameTemplate.image} alt="商品图片预览" />
             </div>
+          ) : category === 'TITLE' ? (
+            <Tag color="gold" style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+              <img
+                width={18}
+                height={18}
+                style={{ objectFit: 'contain' }}
+                src={titleIcon === 'custom' ? (isUploadedTitleIcon(icon) ? icon : DEFAULT_TITLE_ICON) : titleIcon || DEFAULT_TITLE_ICON}
+                alt=""
+              />
+              {effect || name || '称号预览'}
+            </Tag>
           ) : preview ? (
             <img src={preview} alt="商品图片预览" />
           ) : category === 'AVATAR_FRAME' && frame === 'gold' ? (
             <div className="shop-gold-frame">LXL</div>
-          ) : category === 'TITLE' ? (
-            <Tag color="gold">{effect || name || '称号预览'}</Tag>
           ) : category === 'BACKGROUND' && dynamic ? (
             <Tag color="green">
               动态背景：{DYNAMIC_BACKGROUNDS.find((bg) => bg.key === dynamic)?.label || dynamic}
