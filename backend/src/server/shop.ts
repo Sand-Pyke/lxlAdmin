@@ -13,7 +13,7 @@ import {
   isValidDynamicBackground,
 } from '@/lib/dynamic-backgrounds';
 import { findShopFont } from '@/lib/shop-fonts';
-import { findCareerBackground } from '@/lib/career-backgrounds';
+import { CAREER_BACKGROUNDS, findCareerBackground } from '@/lib/career-backgrounds';
 import { canClaimItem, claimEligibilityText, SHOP_CATEGORIES } from '@/lib/shop-categories';
 import { FEE_CARD_CODE, FEE_CARD_EFFECT, FEE_CARD_PURCHASE_CAP } from '@/lib/fee-reduction';
 import { NAMEPLATES, NAMEPLATE_STYLES, nameplateImage, nameplateValue } from '@/lib/nameplates';
@@ -774,12 +774,15 @@ function categoryEffect(
     }
     case 'NAMEPLATE': {
       const plate = value === 'custom' ? iconImage : value || 'champion';
-      if (!nameplateImage(plate)) throw badRequest('铭牌请选择内置样式，或上传自定义横幅图片');
-      const preset = findCareerBackground(plate);
+      const preset = CAREER_BACKGROUNDS.find(
+        (style) => style.value === plate || style.image === plate,
+      );
+      const style = preset?.value ?? plate;
+      if (!nameplateImage(style)) throw badRequest('铭牌请选择内置样式，或上传自定义横幅图片');
       return {
         ...(preset ? { icon: preset.image } : {}),
         effectType: 'DECORATION',
-        effectJson: JSON.stringify({ type: 'nameplate', value: plate }),
+        effectJson: JSON.stringify({ type: 'nameplate', value: style }),
       };
     }
     case 'AVATAR_FRAME':
@@ -943,7 +946,12 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
     const style = body.effectValue ?? existingEffect.value;
     Object.assign(data, categoryEffect(category, existing.name, String(style)));
   }
-  if (category === 'NAMEPLATE') {
+  if (
+    category === 'NAMEPLATE' &&
+    (body.effectValue !== undefined ||
+      (icon !== undefined && icon !== existing.icon) ||
+      category !== existing.category)
+  ) {
     const previousStyle = NAMEPLATE_STYLES.some((plate) => plate.value === existingEffect.value)
       ? existingEffect.value
       : 'custom';

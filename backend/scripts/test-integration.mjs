@@ -715,6 +715,32 @@ try {
     assert.equal((await call(route, { cookie: cookies.core })).status, 200);
     assert.equal((await call(route, { cookie: cookies.admin })).status, 403);
   }
+  const nameplate = await db.shopItem.create({
+    data: {
+      code: 'career_background_solar-crown',
+      name: '日冕王冠',
+      category: 'NAMEPLATE',
+      icon: '/assets/career-backgrounds/solar-crown.svg',
+      effectJson: '{"type":"nameplate","value":"solar-crown"}',
+      price: 150,
+      enabled: false,
+    },
+  });
+  const nameplateRoute = `/api/admin/shop/${nameplate.id}`;
+  await post(nameplateRoute, cookies.core, { price: 120 });
+  await post(nameplateRoute, cookies.core, {
+    price: 100,
+    icon: nameplate.icon,
+    effectValue: 'custom',
+  });
+  assert.deepEqual(
+    await db.shopItem.findUniqueOrThrow({
+      where: { id: nameplate.id },
+      select: { price: true, icon: true, effectJson: true, enabled: true },
+    }),
+    { price: 100, icon: nameplate.icon, effectJson: nameplate.effectJson, enabled: false },
+  );
+  console.log('PASS repricing a dynamic nameplate preserves its preset SVG and listing status');
   assert.equal(
     (
       await call('/api/admin/points/recharge', {

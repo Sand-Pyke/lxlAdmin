@@ -90,9 +90,8 @@ export function shopFormValues(item?: ShopItem): ShopForm {
         : '',
     effectValue:
       item.category === 'NAMEPLATE'
-        ? NAMEPLATE_STYLES.some((style) => style.value === value)
-          ? value
-          : 'custom'
+        ? NAMEPLATE_STYLES.find((style) => style.value === value || style.image === value)?.value ||
+          'custom'
         : ['TITLE', 'FONT', 'CAREER_BACKGROUND'].includes(item.category)
           ? value
           : '',
@@ -145,9 +144,15 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
     if (!values.avatarFrameStyle && !imageSource(icon)) throw new Error('自定义头像框请先上传图片');
   }
   if (category === 'NAMEPLATE') {
-    body.effectValue = values.effectValue || 'champion';
-    if (body.effectValue === 'custom' && !imageSource(icon))
-      throw new Error('自定义铭牌请先上传横幅图片');
+    const style = values.effectValue || 'champion';
+    const previous = editing && shopFormValues(editing);
+    if (previous && style === previous.effectValue && icon === previous.icon.trim()) {
+      delete body.icon;
+    } else {
+      if (style === 'custom' && !imageSource(icon))
+        throw new Error('自定义铭牌请先上传横幅图片');
+      body.effectValue = style;
+    }
   }
   if (category === 'FONT') {
     const font = findShopFont(values.effectValue);

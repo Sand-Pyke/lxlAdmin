@@ -7,6 +7,30 @@ import {
   MAX_IMAGE_BYTES,
 } from '../src/api/shop.ts';
 import { rechargeBody } from '../src/api/recharge.ts';
+import { CAREER_BACKGROUNDS } from '../src/api/career-backgrounds.ts';
+
+test('repricing a dynamic nameplate leaves its SVG and style out of the change', () => {
+  for (const preset of CAREER_BACKGROUNDS) {
+    for (const value of [preset.value, preset.image]) {
+      const item = {
+        ...shopFormValues(),
+        category: 'NAMEPLATE',
+        name: preset.label,
+        price: 150,
+        icon: preset.image,
+        enabled: false,
+        effectJson: JSON.stringify({ type: 'nameplate', value }),
+      };
+      const form = shopFormValues(item);
+      assert.equal(form.effectValue, preset.value);
+      const update = shopPayload({ ...form, price: 120 }, item);
+      assert.equal(update.price, 120);
+      assert.equal(update.enabled, false);
+      assert.equal(Object.hasOwn(update, 'effectValue'), false);
+      assert.equal(Object.hasOwn(update, 'icon'), false);
+    }
+  }
+});
 
 test('editing a functional card preserves its category and backend-only effect fields', () => {
   const card = {
