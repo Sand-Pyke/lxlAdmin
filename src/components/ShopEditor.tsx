@@ -183,9 +183,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                 virtual={false}
                 disabled={Boolean(item)}
                 options={[
-                  ...SHOP_CATEGORIES.filter(
-                    (option) => option.value !== 'CAREER_BACKGROUND' || item?.category === option.value,
-                  ),
+                  ...SHOP_CATEGORIES,
                   ...(item?.category === 'THEME'
                     ? [{ value: 'THEME', label: '主题（历史商品）' }]
                     : []),

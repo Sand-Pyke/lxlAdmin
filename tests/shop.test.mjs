@@ -8,18 +8,20 @@ import {
 } from '../src/api/shop.ts';
 import { rechargeBody } from '../src/api/recharge.ts';
 import { CAREER_BACKGROUNDS } from '../src/api/career-backgrounds.ts';
+import { NAMEPLATE_STYLES } from '../src/data/nameplates.ts';
 
-test('repricing a dynamic nameplate leaves its SVG and style out of the change', () => {
+test('career backgrounds have separate presets and can be repriced without changing their SVG', () => {
   for (const preset of CAREER_BACKGROUNDS) {
+    assert.equal(NAMEPLATE_STYLES.some((plate) => plate.value === preset.value), false);
     for (const value of [preset.value, preset.image]) {
       const item = {
         ...shopFormValues(),
-        category: 'NAMEPLATE',
+        category: 'CAREER_BACKGROUND',
         name: preset.label,
         price: 150,
         icon: preset.image,
         enabled: false,
-        effectJson: JSON.stringify({ type: 'nameplate', value }),
+        effectJson: JSON.stringify({ type: 'career_background', value }),
       };
       const form = shopFormValues(item);
       assert.equal(form.effectValue, preset.value);
@@ -28,6 +30,7 @@ test('repricing a dynamic nameplate leaves its SVG and style out of the change',
       assert.equal(update.enabled, false);
       assert.equal(Object.hasOwn(update, 'effectValue'), false);
       assert.equal(Object.hasOwn(update, 'icon'), false);
+      assert.equal(shopPayload(form).category, 'CAREER_BACKGROUND');
     }
   }
 });

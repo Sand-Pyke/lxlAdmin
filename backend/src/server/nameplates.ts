@@ -18,7 +18,7 @@ export async function activeNameplatesForUsers(
       id: { in: [...wearers.values()] },
       userId: { in: [...wearers.keys()] },
       status: 'UNUSED',
-      item: { category: { in: ['NAMEPLATE', 'CAREER_BACKGROUND'] }, effectType: 'DECORATION' },
+      item: { category: 'NAMEPLATE', effectType: 'DECORATION' },
       OR: [{ expiresAt: null }, { expiresAt: { gt: new Date() } }],
     },
     select: { id: true, userId: true, item: { select: { effectJson: true } } },
@@ -46,7 +46,7 @@ export async function setNameplate(userId: number, inventoryId: number | null) {
       )
         throw badRequest('该铭牌已过期或不可用');
       if (
-        !['NAMEPLATE', 'CAREER_BACKGROUND'].includes(inventory.item.category) ||
+        inventory.item.category !== 'NAMEPLATE' ||
         inventory.item.effectType !== 'DECORATION' ||
         !nameplateValue(inventory.item.effectJson)
       )

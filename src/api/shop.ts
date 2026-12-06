@@ -92,9 +92,11 @@ export function shopFormValues(item?: ShopItem): ShopForm {
       item.category === 'NAMEPLATE'
         ? NAMEPLATE_STYLES.find((style) => style.value === value || style.image === value)?.value ||
           'custom'
-        : ['TITLE', 'FONT', 'CAREER_BACKGROUND'].includes(item.category)
-          ? value
-          : '',
+        : item.category === 'CAREER_BACKGROUND'
+          ? findCareerBackground(value)?.value || findCareerBackground(item.icon)?.value || ''
+          : ['TITLE', 'FONT'].includes(item.category)
+            ? value
+            : '',
     dynamicBg: item.category === 'BACKGROUND' && value.startsWith('fx:') ? value.slice(3) : '',
     ...(['BACKGROUND', 'NAMEPLATE', 'AVATAR_FRAME'].includes(item.category) && imageSource(value)
       ? { icon: value }
@@ -162,8 +164,11 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
   if (category === 'CAREER_BACKGROUND') {
     const preset = findCareerBackground(values.effectValue);
     if (!preset) throw new Error('请选择生涯背景样式');
-    body.effectValue = preset.value;
-    body.icon = preset.image;
+    if (editing && shopFormValues(editing).effectValue === preset.value) delete body.icon;
+    else {
+      body.effectValue = preset.value;
+      body.icon = preset.image;
+    }
   }
   if (category === 'TITLE') body.effectValue = values.effectValue?.trim() || '';
   if (category === 'BACKGROUND') {

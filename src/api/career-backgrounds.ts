@@ -12,5 +12,5 @@ export const CAREER_BACKGROUNDS = [
 ].map((style) => ({ ...style, image: `/assets/career-backgrounds/${style.value}.svg` }));
 
 export function findCareerBackground(value: unknown) {
-  return CAREER_BACKGROUNDS.find((style) => style.value === value);
+  return CAREER_BACKGROUNDS.find((style) => style.value === value || style.image === value);
 }

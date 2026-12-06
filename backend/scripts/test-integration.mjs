@@ -719,9 +719,9 @@ try {
     data: {
       code: 'career_background_solar-crown',
       name: '日冕王冠',
-      category: 'NAMEPLATE',
+      category: 'CAREER_BACKGROUND',
       icon: '/assets/career-backgrounds/solar-crown.svg',
-      effectJson: '{"type":"nameplate","value":"solar-crown"}',
+      effectJson: '{"type":"career_background","value":"solar-crown"}',
       price: 150,
       enabled: false,
     },
@@ -740,7 +740,7 @@ try {
     }),
     { price: 100, icon: nameplate.icon, effectJson: nameplate.effectJson, enabled: false },
   );
-  console.log('PASS repricing a dynamic nameplate preserves its preset SVG and listing status');
+  console.log('PASS repricing a career background preserves its preset SVG and listing status');
   assert.equal(
     (
       await call('/api/admin/points/recharge', {
