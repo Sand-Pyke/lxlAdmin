@@ -252,6 +252,7 @@ export default function MatchManage() {
         ? current.round_formats
         : defaultCustomFormat.round_formats,
       min_signup_rank: current.min_signup_rank ?? '',
+      max_signup_rank: current.max_signup_rank ?? '',
       allow_item_cards: current.allow_item_cards ?? true,
     });
     setEditOpen(true);
@@ -298,6 +299,8 @@ export default function MatchManage() {
                 <Typography.Text type="secondary">基础信息</Typography.Text>
                 <Status value={board.match.status} />
                 <Tag>{matchFormatLabel(board.match.bo)}</Tag>
+                {board.match.min_signup_rank && <Tag>{board.match.min_signup_rank}及以上</Tag>}
+                {board.match.max_signup_rank && <Tag>{board.match.max_signup_rank}及以下</Tag>}
                 {board.match.bo === CUSTOM_FORMAT && (
                   <>
                     <Tag>{(board.match.custom_team_count ?? 0) * 5} 人</Tag>
@@ -305,7 +308,6 @@ export default function MatchManage() {
                     <Tag>
                       {board.match.allow_item_cards === false ? '禁用道具卡' : '允许道具卡'}
                     </Tag>
-                    {board.match.min_signup_rank && <Tag>{board.match.min_signup_rank}及以上</Tag>}
                     {board.match.status === 'CREATED' && (
                       <Tag color={board.match.signup_password_required ? 'gold' : undefined}>
                         {board.match.signup_password_required ? '密码报名' : '公开报名'}
@@ -551,14 +553,21 @@ export default function MatchManage() {
               layout="vertical"
               requiredMark={false}
               disabled={run.isPending}
-              onFinish={({ name, round, captain_position, date, ...format }) => {
+              onFinish={({
+                name,
+                round,
+                captain_position,
+                date,
+                min_signup_rank,
+                max_signup_rank,
+                ...format
+              }) => {
                 const current = board.match;
                 const formatChanged =
                   format.bo !== current.bo ||
                   (format.bo === CUSTOM_FORMAT &&
                     (format.custom_team_count !== current.custom_team_count ||
                       format.round_formats?.join() !== current.round_formats?.join() ||
-                      format.min_signup_rank !== (current.min_signup_rank ?? '') ||
                       format.allow_item_cards !== (current.allow_item_cards ?? true)));
                 run.mutate(
                   {
@@ -569,6 +578,14 @@ export default function MatchManage() {
                       captain_position,
                       date: date ? `${date}:00+08:00` : null,
                       ...(canEditFormat && formatChanged ? format : {}),
+                      ...(current.status === 'CREATED' &&
+                      min_signup_rank !== (current.min_signup_rank ?? '')
+                        ? { min_signup_rank }
+                        : {}),
+                      ...(current.status === 'CREATED' &&
+                      max_signup_rank !== (current.max_signup_rank ?? '')
+                        ? { max_signup_rank }
+                        : {}),
                     },
                     fallback: '比赛信息已更新',
                   },
@@ -592,6 +609,7 @@ export default function MatchManage() {
                   legacyFormat={BO_OPTIONS.includes(board.match.bo) ? undefined : board.match.bo}
                   allowCustom={board.match.status === 'CREATED'}
                   allowBo5={board.match.status === 'CREATED'}
+                  showSignupRanks={board.match.status === 'CREATED'}
                 />
               ) : (
                 <Form.Item label="赛制">

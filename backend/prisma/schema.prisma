@@ -76,6 +76,7 @@ model User {
   /// 是否核心管理员（超级管理员：可操作后台任意按钮、调整其他账号的管理员权限）。
   isCoreAdmin           Boolean                       @default(false)
   status                AccountStatus                 @default(APPROVED)
+  registrationPending   Boolean                       @default(false)
   /// 审核备注：目前只在用户申请修改段位时写入「-修改段位」。
   reviewNote            String                        @default("")
   /// 用户申请修改、等待审核的新段位；空串表示没有待审的段位变更。
@@ -177,6 +178,7 @@ model Match {
   customTeamCount  Int               @default(0)
   roundFormats     String[]          @default([])
   minSignupRank    String            @default("")
+  maxSignupRank    String            @default("")
   allowItemCards   Boolean           @default(true)
   signupPasswordHash String?
   playerCount      Int               @default(0)

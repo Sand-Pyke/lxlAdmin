@@ -215,6 +215,56 @@ try {
     404,
   );
   await post('/api/admin/users/status', cookies.core, { userId: target.id, status: 'APPROVED' });
+  const newRegistration = {
+    username: 'pending_registration',
+    passwordHash,
+    status: 'PENDING',
+    registrationPending: true,
+    profile: { create: { name: 'Pending registration', gameName: 'Pending#1234' } },
+  };
+  const pendingRegistration = await db.user.create({ data: newRegistration });
+  await post('/api/admin/users/status', cookies.admin, {
+    userId: pendingRegistration.id,
+    status: 'REJECTED',
+    expectedStatus: 'PENDING',
+  });
+  assert.equal(await db.user.findUnique({ where: { id: pendingRegistration.id } }), null);
+  assert.equal(
+    await db.playerProfile.findUnique({ where: { userId: pendingRegistration.id } }),
+    null,
+  );
+  const reusedRegistration = await db.user.create({ data: newRegistration });
+  await post('/api/admin/users/batch-approve', cookies.admin, {
+    userIds: [reusedRegistration.id],
+  });
+  const staleReject = await call('/api/admin/users/status', {
+    method: 'POST',
+    cookie: cookies.admin,
+    body: { userId: reusedRegistration.id, status: 'REJECTED', expectedStatus: 'PENDING' },
+  });
+  assert.equal(staleReject.status, 409);
+  assert.deepEqual(
+    await db.user.findUnique({
+      where: { id: reusedRegistration.id },
+      select: { status: true, registrationPending: true },
+    }),
+    { status: 'APPROVED', registrationPending: false },
+  );
+  await db.user.update({
+    where: { id: reusedRegistration.id },
+    data: { status: 'PENDING', pendingRank: '钻石' },
+  });
+  await post('/api/admin/users/status', cookies.admin, {
+    userId: reusedRegistration.id,
+    status: 'REJECTED',
+    expectedStatus: 'PENDING',
+  });
+  assert.equal(
+    (await db.user.findUniqueOrThrow({ where: { id: reusedRegistration.id } })).status,
+    'REJECTED',
+  );
+  assert.ok(await db.playerProfile.findUnique({ where: { userId: reusedRegistration.id } }));
+  console.log('PASS rejecting registrations releases identifiers and preserves existing accounts');
   const match = await post('/api/admin/match/create', cookies.admin, {
     name: 'Isolated migration fixture',
     bo: 'BO3',
@@ -260,6 +310,37 @@ try {
     min_signup_rank: '钻石',
     use_fee: false,
   };
+  const rankLimits = { min_signup_rank: '钻石', max_signup_rank: '大师' };
+  assert.equal(
+    (await call('/api/admin/match/create', {
+      method: 'POST',
+      cookie: cookies.admin,
+      body: { name: 'Invalid rank range', bo: 'BO3', ...rankLimits, max_signup_rank: '黄金' },
+    })).status,
+    400,
+  );
+  const { id: rankedId } = await post('/api/admin/match/create', cookies.admin, {
+    name: 'Rank-limited BO3',
+    bo: 'BO3',
+    ...rankLimits,
+  });
+  const rankedRoute = `/api/admin/match/update/${rankedId}`;
+  await post(rankedRoute, cookies.admin, { max_signup_rank: '钻石+' });
+  const ranked = await db.match.findUniqueOrThrow({ where: { id: rankedId } });
+  assert.equal(ranked.minSignupRank, '钻石');
+  assert.equal(ranked.maxSignupRank, '钻石+');
+  await db.matchSignup.create({ data: { userId: target.id, matchId: rankedId, rankAtSignup: '钻石+' } });
+  assert.equal(
+    (await call(rankedRoute, {
+      method: 'POST',
+      cookie: cookies.admin,
+      body: { max_signup_rank: '钻石' },
+    })).status,
+    400,
+  );
+  await post(rankedRoute, cookies.admin, { max_signup_rank: '' });
+  assert.equal((await db.match.findUniqueOrThrow({ where: { id: rankedId } })).maxSignupRank, '');
+  console.log('PASS regular BO3 rank limits, partial updates, and existing signup protection');
   const invalidCustom = await call('/api/admin/match/create', {
     method: 'POST',
     cookie: cookies.admin,

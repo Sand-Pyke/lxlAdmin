@@ -148,6 +148,8 @@ test('custom tournament creation submits the selected roster size, round formats
   await page.getByRole('option', { name: 'BO5', exact: true }).click();
   await expect(dialog.getByText('10 人（2 队），一轮决胜，先赢 3 局夺冠。')).toBeVisible();
   await expect(dialog.getByLabel('正式参赛人数')).toHaveCount(0);
+  await expect(dialog.getByLabel('最低报名段位')).toBeVisible();
+  await expect(dialog.getByLabel('最高报名段位')).toBeVisible();
   await dialog.getByLabel('赛制', { exact: true }).click();
   await page.getByText('自定义赛事', { exact: true }).click();
   await dialog.getByLabel('正式参赛人数').click();
@@ -167,6 +169,8 @@ test('custom tournament creation submits the selected roster size, round formats
   }
   await dialog.getByLabel('最低报名段位').click();
   await page.getByText('钻石及以上', { exact: true }).click();
+  await dialog.getByLabel('最高报名段位').click();
+  await page.getByText('大师及以下', { exact: true }).click();
   const itemCards = dialog.getByRole('switch', { name: '允许使用道具卡' });
   await expect(itemCards).toHaveAttribute('aria-checked', 'true');
   await itemCards.click();
@@ -177,6 +181,7 @@ test('custom tournament creation submits the selected roster size, round formats
     custom_team_count: 4,
     round_formats: ['BO5', 'BO5'],
     min_signup_rank: '钻石',
+    max_signup_rank: '大师',
     allow_item_cards: false,
     use_fee: true,
     captain_position: '',

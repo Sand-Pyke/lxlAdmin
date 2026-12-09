@@ -73,6 +73,7 @@ export type Match = {
   customTeamCount?: number;
   roundFormats?: string[];
   minSignupRank?: string;
+  maxSignupRank?: string;
   allowItemCards?: boolean;
   playerCount: number;
   teamCount: number;

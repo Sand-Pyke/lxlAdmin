@@ -64,8 +64,8 @@ export default function Users() {
       ),
   });
   const mutation = useMutation({
-    mutationFn: ({ userId, status }: { userId: number; status: string }) =>
-      post('/api/admin/users/status', { userId, status }),
+    mutationFn: ({ user, status }: { user: User; status: string }) =>
+      post('/api/admin/users/status', { userId: user.id, status, expectedStatus: user.status }),
     onSuccess: async (data) => {
       setSelected([]);
       void message.success(data.msg || '审核已提交');
@@ -258,7 +258,7 @@ export default function Users() {
                           }
                           onConfirm={() =>
                             mutation
-                              .mutateAsync({ userId: row.id, status: 'APPROVED' })
+                              .mutateAsync({ user: row, status: 'APPROVED' })
                               .catch(() => undefined)
                           }
                         >
@@ -269,9 +269,14 @@ export default function Users() {
                         {!row.isAdmin && (
                           <Popconfirm
                             title={`拒绝 ${row.username} 的申请？`}
+                            description={
+                              row.status === 'PENDING' && row.registrationPending
+                                ? '此操作会删除该注册申请，并释放用户名和游戏 ID。'
+                                : undefined
+                            }
                             onConfirm={() =>
                               mutation
-                                .mutateAsync({ userId: row.id, status: 'REJECTED' })
+                                .mutateAsync({ user: row, status: 'REJECTED' })
                                 .catch(() => undefined)
                             }
                           >

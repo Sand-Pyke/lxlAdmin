@@ -1,4 +1,4 @@
-import { Form, Input, Select, Switch } from 'antd';
+import { Col, Form, Input, Row, Select, Switch } from 'antd';
 import type { FormInstance } from 'antd';
 import {
   BO_OPTIONS,
@@ -14,6 +14,7 @@ export type MatchFormatValues = {
   custom_team_count?: number;
   round_formats?: string[];
   min_signup_rank?: string;
+  max_signup_rank?: string;
   allow_item_cards?: boolean;
   signup_password?: string;
 };
@@ -22,8 +23,11 @@ export const defaultCustomFormat = {
   custom_team_count: 4,
   round_formats: ['BO3', 'BO3'],
   min_signup_rank: '',
+  max_signup_rank: '',
   allow_item_cards: true,
 };
+
+const signupRanks = USER_RANKS.filter((rank) => rank && rank !== '未定段');
 
 export function MatchFormatFields({
   form,
@@ -31,12 +35,14 @@ export function MatchFormatFields({
   allowCustom = true,
   allowBo5 = true,
   showSignupPassword = false,
+  showSignupRanks = true,
 }: {
   form: FormInstance;
   legacyFormat?: string;
   allowCustom?: boolean;
   allowBo5?: boolean;
   showSignupPassword?: boolean;
+  showSignupRanks?: boolean;
 }) {
   const bo = Form.useWatch('bo', form);
   const teamCount = Form.useWatch('custom_team_count', form) ?? 4;
@@ -109,19 +115,51 @@ export function MatchFormatFields({
               <Input.Password placeholder="选填，留空为公开报名" autoComplete="new-password" />
             </Form.Item>
           )}
-          <Form.Item name="min_signup_rank" label="最低报名段位">
-            <Select
-              virtual={false}
-              options={[
-                { value: '', label: '不限段位' },
-                ...USER_RANKS.filter((rank) => rank && rank !== '未定段').map((value) => ({
-                  value,
-                  label: value + '及以上',
-                })),
-              ]}
-            />
-          </Form.Item>
         </>
+      )}
+      {showSignupRanks && (
+        <Row gutter={12}>
+          <Col span={12}>
+            <Form.Item name="min_signup_rank" label="最低报名段位">
+              <Select
+                virtual={false}
+                options={[
+                  { value: '', label: '不限' },
+                  ...signupRanks.map((value) => ({ value, label: value + '及以上' })),
+                ]}
+              />
+            </Form.Item>
+          </Col>
+          <Col span={12}>
+            <Form.Item
+              name="max_signup_rank"
+              label="最高报名段位"
+              dependencies={['min_signup_rank']}
+              rules={[
+                ({ getFieldValue }) => ({
+                  validator: async (_, maximum: string) => {
+                    const minimum = getFieldValue('min_signup_rank');
+                    if (
+                      minimum &&
+                      maximum &&
+                      signupRanks.indexOf(maximum) > signupRanks.indexOf(minimum)
+                    ) {
+                      throw new Error('最高报名段位不能低于最低报名段位');
+                    }
+                  },
+                }),
+              ]}
+            >
+              <Select
+                virtual={false}
+                options={[
+                  { value: '', label: '不限' },
+                  ...signupRanks.map((value) => ({ value, label: value + '及以下' })),
+                ]}
+              />
+            </Form.Item>
+          </Col>
+        </Row>
       )}
     </>
   );

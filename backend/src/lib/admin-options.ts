@@ -98,6 +98,15 @@ export function meetsSignupRank(rank: unknown, minimum: string) {
   return Boolean(normalized) && RANKS.indexOf(normalized) <= RANKS.indexOf(minimum);
 }
 
+export function signupRankError(rank: unknown, minimum: string, maximum: string) {
+  const normalized = normalizeRank(rank);
+  if (!meetsSignupRank(normalized, minimum)) return `最低报名段位为${minimum}`;
+  if (maximum && (!normalized || !meetsSignupRank(maximum, normalized))) {
+    return `最高报名段位为${maximum}`;
+  }
+  return null;
+}
+
 /** 按赛制和轮次返回本轮 BO；普通 BO 赛制直接原样返回。 */
 export function boForRound(format: string, roundNo: number, roundFormats?: readonly string[]) {
   if (format === CUSTOM_FORMAT) return roundFormats?.[roundNo - 1] ?? 'BO3';

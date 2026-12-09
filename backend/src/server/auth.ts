@@ -391,6 +391,7 @@ export async function register(request: NextRequest) {
         username,
         passwordHash: await bcrypt.hash(password, 12),
         status: 'PENDING',
+        registrationPending: true,
         // 头像先随机发一个默认表情头像，选手可以在「我的资料」里更换或上传自己的图。
         profile: {
           create: { name: username, gameName, rank, avatar: randomDefaultAvatar() },

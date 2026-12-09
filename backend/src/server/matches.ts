@@ -325,6 +325,7 @@ export async function getMatchDetail(request: NextRequest, id: string | number) 
       custom_team_count: match.customTeamCount,
       round_formats: match.roundFormats,
       min_signup_rank: match.minSignupRank,
+      max_signup_rank: match.maxSignupRank,
       round: match.round,
       use_fee: match.useFee,
       current_round: match.currentRound,

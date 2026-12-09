@@ -6,6 +6,7 @@ import {
   matchTeamLimit,
   matchFormatLabel,
   meetsSignupRank,
+  signupRankError,
   MATCH_STATUSES,
   RANKS,
   REVIEW_STATUSES,
@@ -70,7 +71,7 @@ async function requireMatch(matchId: number) {
 function matchFormatSettings(bo: string, body: Record<string, unknown>) {
   if (!BO_LIST.includes(bo)) throw badRequest('赛制无效');
   if (bo !== CUSTOM_FORMAT)
-    return { bo, customTeamCount: 0, roundFormats: [], minSignupRank: '', allowItemCards: true };
+    return { bo, customTeamCount: 0, roundFormats: [], allowItemCards: true };
 
   const customTeamCount = body.custom_team_count;
   if (typeof customTeamCount !== 'number' || !CUSTOM_TEAM_COUNTS.includes(customTeamCount))
@@ -82,16 +83,59 @@ function matchFormatSettings(bo: string, body: Record<string, unknown>) {
     roundFormats.some((format) => !ROUND_FORMATS.includes(format))
   )
     throw badRequest('请为每一轮选择 BO1、BO3 或 BO5');
-  const minSignupRank = asText(body.min_signup_rank);
-  if (
-    (body.min_signup_rank !== undefined && typeof body.min_signup_rank !== 'string') ||
-    (minSignupRank && normalizeRank(minSignupRank) !== minSignupRank)
-  )
-    throw badRequest('最低报名段位无效');
   const allowItemCards = body.allow_item_cards;
   if (allowItemCards !== undefined && typeof allowItemCards !== 'boolean')
     throw badRequest('是否允许使用道具卡必须为布尔值');
-  return { bo, customTeamCount, roundFormats, minSignupRank, allowItemCards };
+  return { bo, customTeamCount, roundFormats, allowItemCards };
+}
+
+function matchSignupRankSettings(
+  body: Record<string, unknown>,
+  current = { minSignupRank: '', maxSignupRank: '' },
+) {
+  const parse = (value: unknown, fallback: string, label: string) => {
+    if (value === undefined) return fallback;
+    if (typeof value !== 'string' || normalizeRank(value.trim()) !== value.trim()) {
+      throw badRequest(`${label}报名段位无效`);
+    }
+    return value.trim();
+  };
+  const minSignupRank = parse(body.min_signup_rank, current.minSignupRank, '最低');
+  const maxSignupRank = parse(body.max_signup_rank, current.maxSignupRank, '最高');
+  if (maxSignupRank && !meetsSignupRank(maxSignupRank, minSignupRank)) {
+    throw badRequest('最高报名段位不能低于最低报名段位');
+  }
+  return { minSignupRank, maxSignupRank };
+}
+
+async function updateMatchSignupRanks(
+  tx: Prisma.TransactionClient,
+  match: Match,
+  body: Record<string, unknown>,
+) {
+  if (body.min_signup_rank === undefined && body.max_signup_rank === undefined) return;
+  const limits = matchSignupRankSettings(body, match);
+  if (limits.minSignupRank === match.minSignupRank && limits.maxSignupRank === match.maxSignupRank)
+    return;
+  if (match.status !== 'CREATED') throw badRequest('赛事已开始，报名段位限制不可再修改');
+  if (limits.minSignupRank || limits.maxSignupRank) {
+    const signups = await tx.matchSignup.findMany({
+      where: { matchId: match.id },
+      select: { rankAtSignup: true, user: { select: { profile: { select: { rank: true } } } } },
+    });
+    if (
+      signups.some((signup) =>
+        signupRankError(
+          signup.user.profile?.rank ?? signup.rankAtSignup,
+          limits.minSignupRank,
+          limits.maxSignupRank,
+        ),
+      )
+    ) {
+      throw badRequest('已有报名选手不符合新的段位限制，请先处理其报名');
+    }
+  }
+  await tx.match.update({ where: { id: match.id }, data: limits });
 }
 
 async function parseSignupPassword(value: unknown) {
@@ -106,6 +150,7 @@ export async function createMatch(adminId: number, body: Record<string, unknown>
   if (!name) throw badRequest('比赛名称不能为空');
 
   const format = matchFormatSettings(asText(body.bo) || 'BO3', body);
+  const signupRanks = matchSignupRankSettings(body);
   const signupPasswordHash =
     format.bo === CUSTOM_FORMAT && body.signup_password !== ''
       ? await parseSignupPassword(body.signup_password)
@@ -124,6 +169,7 @@ export async function createMatch(adminId: number, body: Record<string, unknown>
       name: name.slice(0, 100),
       status: 'CREATED',
       ...format,
+      ...signupRanks,
       allowItemCards: format.allowItemCards ?? true,
       signupPasswordHash,
       round: round.slice(0, 40),
@@ -198,6 +244,7 @@ export async function updateMatch(
       data.captainPosition = captainPosition;
     }
     if (Object.keys(data).length) await tx.match.update({ where: { id: matchId }, data });
+    await updateMatchSignupRanks(tx, match, body);
     if (captainPosition !== match.captainPosition) {
       const previous = await tx.matchSignup.findMany({
         where: { matchId, mainPosition: { not: captainPosition } },
@@ -303,24 +350,6 @@ async function updateMatchFormat(
     )
       throw badRequest('赛事已有比分或竞猜盘口，无法修改每轮赛制');
   }
-  if (custom) {
-    if (format.minSignupRank && format.minSignupRank !== match.minSignupRank) {
-      const signups = await tx.matchSignup.findMany({
-        where: { matchId },
-        select: { rankAtSignup: true, user: { select: { profile: { select: { rank: true } } } } },
-      });
-      if (
-        signups.some(
-          (signup) =>
-            !meetsSignupRank(
-              signup.user.profile?.rank ?? signup.rankAtSignup,
-              format.minSignupRank,
-            ),
-        )
-      )
-        throw badRequest('已有报名选手低于新的最低段位，请先处理其报名');
-    }
-  }
   await tx.match.update({
     where: { id: matchId },
     data: {
@@ -344,6 +373,7 @@ export async function setMatchBo(matchId: number, body: Record<string, unknown>,
     await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
     const match = await tx.match.findUnique({ where: { id: matchId } });
     if (!match) throw notFound('赛事不存在');
+    await updateMatchSignupRanks(tx, match, body);
     return updateMatchFormat(tx, match, format, isCoreAdmin);
   });
   return { msg: `赛制已更新为 ${matchFormatLabel(format.bo)}${waitlistChangeText(result)}` };
@@ -681,6 +711,7 @@ export async function loadTeamsBoard(matchId: number) {
       custom_team_count: match.customTeamCount,
       round_formats: match.roundFormats,
       min_signup_rank: match.minSignupRank,
+      max_signup_rank: match.maxSignupRank,
       allow_item_cards: match.allowItemCards,
       signup_password_required: Boolean(match.signupPasswordHash),
       total_rounds: match.customTeamCount
@@ -850,6 +881,7 @@ export async function adminUserList(viewerId: number | undefined, query: URLSear
           isSecondaryAdmin: true,
           isCoreAdmin: true,
           status: true,
+          registrationPending: true,
           pendingRank: true,
           kookName: true,
           banUntil: true,
@@ -886,28 +918,55 @@ export async function adminUserList(viewerId: number | undefined, query: URLSear
  * 管理员账号不能被置为非 APPROVED，避免把自己锁在门外；
  * 除核心管理员外，任何人都不能审核其他管理员账号。
  */
-export async function setUserStatus(userId: number, status: unknown, actorId: number) {
+export async function setUserStatus(
+  userId: number,
+  status: unknown,
+  actorId: number,
+  expectedStatus?: unknown,
+) {
   if (!REVIEW_STATUSES.includes(status as ReviewStatus)) throw badRequest('审核参数无效');
   await assertCanManageUser(actorId, userId);
-  const user = await prisma.user.findUnique({
-    where: { id: userId },
-    select: { isAdmin: true, isCoreAdmin: true, username: true, pendingRank: true },
-  });
-  if (!user) throw notFound('用户不存在');
   const next = status as ReviewStatus;
-  if (user.isCoreAdmin) throw new ApiError(403, '不能修改超级vip管理员账号的审核状态');
-  if (user.isAdmin && next !== 'APPROVED')
-    throw new ApiError(409, '管理员账号不能被拒绝或设为待审核');
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE`;
+    const user = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        isAdmin: true,
+        isSecondaryAdmin: true,
+        isCoreAdmin: true,
+        username: true,
+        status: true,
+        pendingRank: true,
+        registrationPending: true,
+      },
+    });
+    if (!user) throw notFound('用户不存在');
+    if (user.isCoreAdmin) throw new ApiError(403, '不能修改超级vip管理员账号的审核状态');
+    if ((user.isAdmin || user.isSecondaryAdmin) && next !== 'APPROVED') {
+      throw new ApiError(409, '管理员账号不能被拒绝或设为待审核');
+    }
+    if (expectedStatus !== undefined && user.status !== expectedStatus) {
+      throw new ApiError(409, '审核状态已变化，请刷新后重试');
+    }
 
-  if (next === 'APPROVED' && user.pendingRank) {
-    await writeUserRank(userId, user.username, user.pendingRank);
-  }
-  await prisma.user.update({
-    where: { id: userId },
-    // 审核结束后清掉待审段位，避免同一次申请被重复应用。
-    data: { status: next, pendingRank: '' },
+    if (next === 'REJECTED' && user.status === 'PENDING' && user.registrationPending) {
+      await tx.user.delete({ where: { id: userId } });
+      return { msg: '已拒绝注册，用户名和游戏 ID 已释放', status: next };
+    }
+    if (next === 'APPROVED' && user.pendingRank) {
+      await writeUserRank(tx, userId, user.username, user.pendingRank);
+    }
+    await tx.user.update({
+      where: { id: userId },
+      data: {
+        status: next,
+        pendingRank: '',
+        registrationPending: next === 'PENDING' && user.registrationPending,
+      },
+    });
+    return { msg: '审核状态已更新', status: next };
   });
-  return { msg: '审核状态已更新', status: next };
 }
 
 /**
@@ -921,52 +980,61 @@ export async function batchApproveUsers(userIds: unknown, actorId: number) {
     : [];
   if (!ids.length) throw badRequest('请先选择要审核的账号');
   if (ids.length > 100) throw badRequest('单次最多审核 100 个账号');
+  await Promise.all(ids.map((id) => assertCanManageUser(actorId, id)));
 
-  const users = await prisma.user.findMany({
-    where: { id: { in: ids } },
-    select: {
-      id: true,
-      isAdmin: true,
-      isCoreAdmin: true,
-      username: true,
-      status: true,
-      pendingRank: true,
-    },
-  });
-  const byId = new Map(users.map((user) => [user.id, user]));
-  for (const id of ids) {
-    const user = byId.get(id);
-    if (!user) throw notFound(`用户 #${id} 不存在`);
-    if (user.isCoreAdmin) throw new ApiError(403, '不能修改超级vip管理员账号的审核状态');
-    if (user.isAdmin) throw new ApiError(409, `管理员账号 ${user.username} 不需要审核`);
-    if (user.status !== 'PENDING')
-      throw badRequest(`账号 ${user.username} 不是待审核状态，无法批量通过`);
-    await assertCanManageUser(actorId, id);
-  }
-
-  for (const id of ids) {
-    const user = byId.get(id)!;
-    if (user.pendingRank) await writeUserRank(id, user.username, user.pendingRank);
-    await prisma.user.update({
-      where: { id },
-      // 与单个通过一致：审核结束后清掉待审段位。
-      data: { status: 'APPROVED', pendingRank: '' },
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`
+      SELECT "id" FROM "User" WHERE "id" IN (${Prisma.join(ids)}) ORDER BY "id" FOR UPDATE
+    `;
+    const users = await tx.user.findMany({
+      where: { id: { in: ids } },
+      select: {
+        id: true,
+        isAdmin: true,
+        isSecondaryAdmin: true,
+        isCoreAdmin: true,
+        username: true,
+        status: true,
+        pendingRank: true,
+      },
     });
-  }
-  return { msg: `已批量通过 ${ids.length} 个账号`, count: ids.length };
+    const byId = new Map(users.map((user) => [user.id, user]));
+    for (const id of ids) {
+      const user = byId.get(id);
+      if (!user) throw notFound(`用户 #${id} 不存在`);
+      if (user.isCoreAdmin) throw new ApiError(403, '不能修改超级vip管理员账号的审核状态');
+      if (user.isAdmin || user.isSecondaryAdmin) {
+        throw new ApiError(409, `管理员账号 ${user.username} 不需要审核`);
+      }
+      if (user.status !== 'PENDING')
+        throw badRequest(`账号 ${user.username} 不是待审核状态，无法批量通过`);
+    }
+
+    for (const user of users) {
+      if (user.pendingRank) await writeUserRank(tx, user.id, user.username, user.pendingRank);
+    }
+    await tx.user.updateMany({
+      where: { id: { in: ids } },
+      data: { status: 'APPROVED', pendingRank: '', registrationPending: false },
+    });
+    return { msg: `已批量通过 ${ids.length} 个账号`, count: ids.length };
+  });
 }
 
 /** 把段位落到资料上并同步历史报名快照；「未定段」统一折算成空串。 */
-async function writeUserRank(userId: number, username: string, rank: string) {
+async function writeUserRank(
+  tx: Prisma.TransactionClient,
+  userId: number,
+  username: string,
+  rank: string,
+) {
   const stored = normalizeRank(rank);
-  await prisma.$transaction([
-    prisma.playerProfile.upsert({
-      where: { userId },
-      update: { rank: stored },
-      create: { userId, name: username, gameName: '', rank: stored, avatar: randomDefaultAvatar() },
-    }),
-    prisma.matchSignup.updateMany({ where: { userId }, data: { rankAtSignup: stored } }),
-  ]);
+  await tx.playerProfile.upsert({
+    where: { userId },
+    update: { rank: stored },
+    create: { userId, name: username, gameName: '', rank: stored, avatar: randomDefaultAvatar() },
+  });
+  await tx.matchSignup.updateMany({ where: { userId }, data: { rankAtSignup: stored } });
   return stored;
 }
 
@@ -978,10 +1046,9 @@ export async function setUserRank(userId: number, rank: string, actorId: number)
   const user = await prisma.user.findUnique({ where: { id: userId } });
   if (!user) throw badRequest('用户不存在');
 
-  const stored = await writeUserRank(userId, user.username, rank);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { pendingRank: '' },
+  const stored = await prisma.$transaction(async (tx) => {
+    await tx.user.update({ where: { id: userId }, data: { pendingRank: '' } });
+    return writeUserRank(tx, userId, user.username, rank);
   });
   return { msg: `已将 ${user.username} 段位改为「${stored || '未设置'}」` };
 }

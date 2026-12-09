@@ -11,7 +11,7 @@ import {
 } from '@/server/captain-teams';
 import { activeNameplatesForUsers } from '@/server/nameplates';
 import type { Match, Player } from '@/lib/data';
-import { POSITION_OPTIONS, matchTeamLimit, meetsSignupRank } from '@/lib/admin-options';
+import { POSITION_OPTIONS, matchTeamLimit, signupRankError } from '@/lib/admin-options';
 import {
   activeTitleMap,
   listPlayerCards,
@@ -44,6 +44,7 @@ export function matchFrom(match: MatchWithCreator, signed = false): Match {
     customTeamCount: match.customTeamCount,
     roundFormats: match.roundFormats,
     minSignupRank: match.minSignupRank,
+    maxSignupRank: match.maxSignupRank,
     allowItemCards: match.allowItemCards,
     playerCount: match.playerCount,
     teamCount: match.teamCount,
@@ -191,11 +192,7 @@ export type SignupOptions = {
 };
 
 export async function signupForMatch(matchId: number, userId: number, options: SignupOptions = {}) {
-  const [profile, user] = await Promise.all([
-    prisma.playerProfile.findUnique({ where: { userId } }),
-    prisma.user.findUnique({ where: { id: userId }, select: { username: true } }),
-  ]);
-  const position = options.mainPosition ?? profile?.mainPosition ?? 'FILL';
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { username: true } });
   try {
     return await prisma.$transaction(
       async (tx) => {
@@ -208,9 +205,12 @@ export async function signupForMatch(matchId: number, userId: number, options: S
           select: { id: true },
         });
         if (existingSignup) return { kind: 'exists' as const };
-        if (match.minSignupRank && !meetsSignupRank(profile?.rank, match.minSignupRank)) {
-          throw badRequest('报名要求 ' + match.minSignupRank + ' 及以上段位');
+        const profile = await tx.playerProfile.findUnique({ where: { userId } });
+        if (match.minSignupRank || match.maxSignupRank) {
+          const rankError = signupRankError(profile?.rank, match.minSignupRank, match.maxSignupRank);
+          if (rankError) throw badRequest(rankError);
         }
+        const position = options.mainPosition ?? profile?.mainPosition ?? 'FILL';
         if (options.useFeeCard) {
           throw badRequest(
             match.allowItemCards === false

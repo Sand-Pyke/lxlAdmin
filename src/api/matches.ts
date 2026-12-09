@@ -237,6 +237,7 @@ export type MatchBoard = {
     custom_team_count?: number;
     round_formats?: string[];
     min_signup_rank?: string;
+    max_signup_rank?: string;
     allow_item_cards?: boolean;
     signup_password_required?: boolean;
     round: string;

@@ -15,6 +15,7 @@ export type User = {
   isSecondaryAdmin: boolean;
   isCoreAdmin: boolean;
   status: string;
+  registrationPending?: boolean;
   pendingRank: string;
   kookName: string | null;
   banUntil: string | null;
