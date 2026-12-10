@@ -1,5 +1,6 @@
 import type { Prisma, Match, MatchGameRecord, MatchScore, MatchSignup, Team } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
+import { notifyWaitlistPromotion } from '@/server/waitlist-notifications';
 import { RANK_FEES, reducedDraftRank } from '@/lib/fee-reduction';
 import { badRequest } from '@/server/api';
 import { balanceDraft } from '@/lib/draft-balance';
@@ -1030,6 +1031,7 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
     },
   });
 
+  if (sign.isWaitlisted) await notifyWaitlistPromotion(tx, sign.userId, match.name, team.name);
   if (sign.teamId && sign.teamId !== teamId) await ensureTeamCaptain(sign.teamId, tx);
   const captainAlreadySet = isCaptain || teammates.some((member) => member.isCaptain);
   if (match.captainPosition || !captainAlreadySet) await ensureTeamCaptain(teamId, tx);

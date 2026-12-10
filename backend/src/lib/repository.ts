@@ -10,6 +10,7 @@ import {
   syncCaptainTeams,
 } from '@/server/captain-teams';
 import { activeNameplatesForUsers } from '@/server/nameplates';
+import { notifyWaitlistPromotion } from '@/server/waitlist-notifications';
 import type { Match, Player } from '@/lib/data';
 import { POSITION_OPTIONS, matchTeamLimit, signupRankError } from '@/lib/admin-options';
 import {
@@ -294,7 +295,7 @@ export async function removeSignupAndPromote(signupId: number) {
     removedLogo = signup.captainTeamLogo;
     const match = await tx.match.findUnique({
       where: { id: signup.matchId },
-      select: { status: true, captainPosition: true },
+      select: { status: true, captainPosition: true, name: true },
     });
     if (match?.status === 'CREATED') {
       await tx.matchHeroProtection.deleteMany({
@@ -323,6 +324,7 @@ export async function removeSignupAndPromote(signupId: number) {
             ),
           },
         });
+        await notifyWaitlistPromotion(tx, next.userId, match.name);
       }
     }
     await tx.match.update({
@@ -351,11 +353,11 @@ export async function cancelSignupForMatch(matchId: number, userId: number) {
  */
 export async function rebalanceSignupWaitlist(
   matchId: number,
-  db: Prisma.TransactionClient | typeof prisma = prisma,
+  db: Prisma.TransactionClient,
 ) {
   const match = await db.match.findUniqueOrThrow({
     where: { id: matchId },
-    select: { captainPosition: true, bo: true, customTeamCount: true },
+    select: { captainPosition: true, bo: true, customTeamCount: true, name: true },
   });
   const positionLimit = matchTeamLimit(match.bo, match.customTeamCount);
 
@@ -363,6 +365,7 @@ export async function rebalanceSignupWaitlist(
     where: { matchId },
     select: {
       id: true,
+      userId: true,
       mainPosition: true,
       teamId: true,
       isWaitlisted: true,
@@ -405,6 +408,7 @@ export async function rebalanceSignupWaitlist(
             : {}),
         },
       });
+      await notifyWaitlistPromotion(db, signup.userId, match.name);
     } else {
       demoted++;
       await releaseCaptainTeam(db, signup.id);
