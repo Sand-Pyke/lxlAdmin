@@ -5,11 +5,13 @@ import { badRequest } from '@/server/api';
 import { balanceDraft } from '@/lib/draft-balance';
 import {
   CUSTOM_FORMAT,
+  EIGHT_TEAM_FORMAT,
   boForRound,
   boScoreHint,
   isValidBoScore,
   matchTeamLimit,
 } from '@/lib/admin-options';
+import { eightTeamSemifinals } from '@/lib/eight-team-semifinals';
 import { statusStillBlocked } from '@/server/permissions';
 import { awardHeroProtectionCard } from '@/server/hero-protection';
 import { settleMarketsForRegularScore } from '@/server/market-settlement';
@@ -265,6 +267,13 @@ export async function endRound(
     });
     if (!current || current.currentRound !== roundNo || current.status !== match.status)
       throw badRequest('赛事轮次或状态已变化，请刷新后重试');
+    if (roundNo === 1 && match.bo === EIGHT_TEAM_FORMAT) {
+      const latest = scoreMap(await tx.matchScore.findMany({ where: { matchId, roundNo } }));
+      if (pairs.some(([one, two], index) => {
+        const [s1, s2] = resolveScore(latest, roundNo, one, two, [], new Map());
+        return s1 === s2 || (s1 > s2 ? one : two) !== winners[index];
+      })) throw badRequest('首轮战果已变化，请刷新后重试');
+    }
   };
 
   if (pairs.length === 1) {
@@ -407,10 +416,71 @@ export async function setScore(input: {
       await tx.$queryRaw`SELECT "id" FROM "Match" WHERE "id" = ${input.matchId} FOR UPDATE`;
       const { matchId, roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = input;
       const match = await tx.match.findUnique({ where: { id: matchId } });
-      if (match?.bo === CUSTOM_FORMAT) {
-        if (roundNo > match.roundFormats.length) throw badRequest('轮次超出本场自定义赛程');
+      if (match?.bo === CUSTOM_FORMAT || match?.bo === EIGHT_TEAM_FORMAT) {
+        if (match.bo === CUSTOM_FORMAT && roundNo > match.roundFormats.length)
+          throw badRequest('轮次超出本场自定义赛程');
         const bo = boForRound(match.bo, roundNo, match.roundFormats);
         if (!isValidBoScore(bo, scoreOne, scoreTwo)) throw badRequest(boScoreHint(bo));
+      }
+      if (match?.bo === EIGHT_TEAM_FORMAT && (roundNo === 1 || roundNo === 2)) {
+        const frozen = await tx.matchRound.findMany({
+          where: { matchId, roundNo: { in: [1, 2] } },
+          orderBy: { id: 'asc' },
+        });
+        const firstRound = frozen.filter((row) => row.roundNo === 1);
+        const quarterfinals = firstRound.length
+          ? firstRound.map(({ teamOneId, teamTwoId }) => [teamOneId, teamTwoId] as const)
+          : pairTeams(match, await tx.team.findMany({
+              where: activeMatchTeamWhere(matchId),
+              orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+              select: { id: true },
+            }));
+        const scores = await tx.matchScore.findMany({ where: { matchId, roundNo: 1 } });
+        const semifinals = match.currentRound > 1
+          ? frozen.filter((row) => row.roundNo === 2)
+          : eightTeamSemifinals(quarterfinals, scores);
+        if (roundNo === 2) {
+          const ready = match.currentRound > 1 || match.status === 'LIVE';
+          if (!ready || !semifinals.some((pair) =>
+            (pair.teamOneId === teamOneId && pair.teamTwoId === teamTwoId) ||
+            (pair.teamOneId === teamTwoId && pair.teamTwoId === teamOneId),
+          )) throw badRequest('该半决赛对阵尚未确定，请刷新后重试');
+        } else if (match.status === 'LIVE' || firstRound.length) {
+          if (!quarterfinals.some(([one, two]) =>
+            (one === teamOneId && two === teamTwoId) || (one === teamTwoId && two === teamOneId),
+          )) throw badRequest('该对阵不属于首轮，请刷新后重试');
+
+          const [oldOne, oldTwo] = resolveScore(scoreMap(scores), 1, teamOneId, teamTwoId, [], new Map());
+          const oldWinner = oldOne === oldTwo ? null : oldOne > oldTwo ? teamOneId : teamTwoId;
+          const newWinner = scoreOne > scoreTwo ? teamOneId : teamTwoId;
+          const semifinal = oldWinner !== newWinner && semifinals.find(
+            (pair) => pair.teamOneId === oldWinner || pair.teamTwoId === oldWinner,
+          );
+          if (semifinal) {
+            const { teamOneId: one, teamTwoId: two } = semifinal;
+            const [market, score] = await Promise.all([
+              tx.matchMarket.findFirst({
+                where: { matchId, matchRoundNo: 2, teamOneId: one, teamTwoId: two },
+                select: { id: true },
+              }),
+              tx.matchScore.findFirst({
+                where: { matchId, roundNo: 2, OR: [
+                  { teamOneId: one, teamTwoId: two }, { teamOneId: two, teamTwoId: one },
+                ] },
+                select: { id: true },
+              }),
+            ]);
+            if (match.currentRound > 1 || market || score)
+              throw badRequest('半决赛已开盘、录入战果或正式晋级，不能更改该首轮对阵的胜方');
+          }
+          if (!firstRound.length && quarterfinals.length === 4) {
+            await tx.matchRound.createMany({
+              data: quarterfinals.flatMap(([one, two]) =>
+                two === null ? [] : [{ matchId, roundNo: 1, teamOneId: one, teamTwoId: two }],
+              ),
+            });
+          }
+        }
       }
       const direct = await tx.matchScore.findUnique({
         where: {

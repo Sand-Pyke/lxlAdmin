@@ -5,7 +5,14 @@ import { pairTeams, rankFee, signRank } from '@/server/roster';
 import { matchOdds, payoutFor } from '@/server/odds';
 import { BET_MAX_ORDINARY_STAKE, POOL_PRICING, poolQuote, poolVoidReason } from '@/lib/pool-odds';
 import { applyLedger, lockWallet } from '@/server/points';
-import { boForRound, CUSTOM_FORMAT, gameCountForBo, marketRoundLabel } from '@/lib/admin-options';
+import {
+  boForRound,
+  CUSTOM_FORMAT,
+  EIGHT_TEAM_FORMAT,
+  gameCountForBo,
+  marketRoundLabel,
+} from '@/lib/admin-options';
+import { eightTeamSemifinals } from '@/lib/eight-team-semifinals';
 import { isLineupReady } from '@/lib/lineup-readiness';
 import { resolveMarketCloseAt } from '@/server/market-window';
 import {
@@ -33,12 +40,12 @@ export type RegularPairing = { roundNo: number; teamOneId: number; teamTwoId: nu
  * 尚未固化的当前轮按队伍顺序推算（与赛果页/战果录入用的是同一套配对规则）。
  * 批量查询：管理端开盘下拉要一次性列出所有可开盘赛事。
  */
-async function regularPairingsByMatch(matchIds: number[]) {
+async function regularPairingsByMatch(matchIds: number[], db: Prisma.TransactionClient = prisma) {
   const result = new Map<number, RegularPairing[]>();
   if (!matchIds.length) return result;
 
   const [matches, rounds, teams] = await Promise.all([
-    prisma.match.findMany({
+    db.match.findMany({
       where: { id: { in: matchIds } },
       select: {
         id: true,
@@ -48,14 +55,18 @@ async function regularPairingsByMatch(matchIds: number[]) {
         status: true,
         bo: true,
         customTeamCount: true,
+        scores: {
+          where: { roundNo: 1 },
+          select: { teamOneId: true, teamTwoId: true, scoreOne: true, scoreTwo: true },
+        },
       },
     }),
-    prisma.matchRound.findMany({
+    db.matchRound.findMany({
       where: { matchId: { in: matchIds } },
       orderBy: [{ roundNo: 'asc' }, { id: 'asc' }],
       select: { matchId: true, roundNo: true, teamOneId: true, teamTwoId: true },
     }),
-    prisma.team.findMany({
+    db.team.findMany({
       where: {
         matchId: { in: matchIds },
         OR: [
@@ -96,14 +107,21 @@ async function regularPairingsByMatch(matchIds: number[]) {
     }
     const currentRound = Math.max(match.currentRound || 1, 1);
     const frozen = rounds.filter((row) => row.matchId === match.id && row.roundNo >= currentRound);
-    result.set(
-      match.id,
+    const pairings =
       frozen.length
         ? frozen.map(({ roundNo, teamOneId, teamTwoId }) => ({ roundNo, teamOneId, teamTwoId }))
         : pairTeams(match, teamsByMatch.get(match.id) ?? [])
             .filter((pair): pair is [number, number] => pair[1] !== null)
-            .map(([teamOneId, teamTwoId]) => ({ roundNo: currentRound, teamOneId, teamTwoId })),
-    );
+            .map(([teamOneId, teamTwoId]) => ({ roundNo: currentRound, teamOneId, teamTwoId }));
+
+    if (match.status === 'LIVE' && currentRound === 1 && match.bo === EIGHT_TEAM_FORMAT &&
+        !pairings.some((pair) => pair.roundNo === 2)) {
+      const quarterfinals = pairings
+        .filter((pair) => pair.roundNo === 1)
+        .map(({ teamOneId, teamTwoId }) => [teamOneId, teamTwoId] as const);
+      pairings.push(...eightTeamSemifinals(quarterfinals, match.scores));
+    }
+    result.set(match.id, pairings);
   }
   return result;
 }
@@ -144,8 +162,9 @@ async function resolveRegularPairing(
   matchId: number,
   rawTeamOneId: unknown,
   rawTeamTwoId: unknown,
+  db: Prisma.TransactionClient,
 ): Promise<RegularPairing> {
-  const pairings = (await regularPairingsByMatch([matchId])).get(matchId) ?? [];
+  const pairings = (await regularPairingsByMatch([matchId], db)).get(matchId) ?? [];
   const hasExplicit =
     rawTeamOneId !== undefined &&
     rawTeamOneId !== null &&
@@ -250,20 +269,19 @@ export async function openMarket(body: Record<string, unknown>) {
   const marketKind = roundNo !== null ? 'GAME_WIN' : 'MATCH_WIN';
 
   // 常规赛按「对阵」开盘：六队/八队淘汰赛一场赛事有多组对阵，必须落到具体双方。
-  const pairing =
-    matchId !== null ? await resolveRegularPairing(matchId, body.teamOneId, body.teamTwoId) : null;
-
   return prisma.$transaction(async (tx) => {
     // Serialize opening against score entry for this fixture.
+    let pairing: RegularPairing | null = null;
     if (matchId !== null) {
       await tx.$queryRaw`SELECT "id" FROM "Match" WHERE "id" = ${matchId} FOR UPDATE`;
+      pairing = await resolveRegularPairing(matchId, body.teamOneId, body.teamTwoId, tx);
       const scored = await tx.matchScore.findFirst({
         where: {
           matchId,
-          roundNo: pairing!.roundNo,
+          roundNo: pairing.roundNo,
           OR: [
-            { teamOneId: pairing!.teamOneId, teamTwoId: pairing!.teamTwoId },
-            { teamOneId: pairing!.teamTwoId, teamTwoId: pairing!.teamOneId },
+            { teamOneId: pairing.teamOneId, teamTwoId: pairing.teamTwoId },
+            { teamOneId: pairing.teamTwoId, teamTwoId: pairing.teamOneId },
           ],
         },
       });

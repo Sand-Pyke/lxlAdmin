@@ -37,7 +37,6 @@ import {
   MATCH_STATUSES,
   CUSTOM_FORMAT,
   matchTeamLimit,
-  matchFormatLabel,
   applicableRegularTiers,
   boForRound,
   boScoreHint,
@@ -100,6 +99,7 @@ export default function MatchManage() {
   const [prizeForm, setPrizeForm] = useState<Record<number, number>>({});
   const [scoreOpen, setScoreOpen] = useState(false);
   const [scoreEditingRound, setScoreEditingRound] = useState(1);
+  const [scoreOpenedFromRound, setScoreOpenedFromRound] = useState(1);
   const [scorePairs, setScorePairs] = useState<ScorePair[]>([]);
   const [wildcardOpen, setWildcardOpen] = useState(false);
   const [wildcardTeamId, setWildcardTeamId] = useState<number | null>(null);
@@ -193,7 +193,8 @@ export default function MatchManage() {
     }));
 
   const scoreRound = board?.current_round ?? 1;
-  const scoreBo = board ? boForRound(board.match.bo, scoreRound, board.match.round_formats) : 'BO1';
+  const scoreBo = board ? boForRound(board.match.bo, scoreEditingRound, board.match.round_formats) : 'BO1';
+  const earlySemifinal = scoreEditingRound !== scoreOpenedFromRound;
   const needsWildcard =
     board &&
     matchTeamLimit(board.match.bo, board.match.custom_team_count) === 6 &&
@@ -221,11 +222,12 @@ export default function MatchManage() {
     setPrizeOpen(true);
   }
 
-  function openScore() {
+  function openScore(early = false) {
     if (!board) return;
-    setScoreEditingRound(board.current_round ?? 1);
+    setScoreOpenedFromRound(scoreRound);
+    setScoreEditingRound(early ? 2 : scoreRound);
     setScorePairs(
-      (board.round_pairs ?? []).map((pair) => ({
+      ((early ? board.early_semifinal_pairs : board.round_pairs) ?? []).map((pair) => ({
         teamOneId: pair.team_one,
         teamTwoId: pair.team_two,
         scoreOne: pair.score_one,
@@ -298,7 +300,7 @@ export default function MatchManage() {
               <Space wrap>
                 <Typography.Text type="secondary">基础信息</Typography.Text>
                 <Status value={board.match.status} />
-                <Tag>{matchFormatLabel(board.match.bo)}</Tag>
+                <Tag>{board.match.bo}</Tag>
                 {board.match.min_signup_rank && <Tag>{board.match.min_signup_rank}及以上</Tag>}
                 {board.match.max_signup_rank && <Tag>{board.match.max_signup_rank}及以下</Tag>}
                 {board.match.bo === CUSTOM_FORMAT && (
@@ -441,10 +443,15 @@ export default function MatchManage() {
                 <Button
                   size="small"
                   disabled={!board.teams.length || statusGate(board.match.status !== 'LIVE')}
-                  onClick={openScore}
+                  onClick={() => openScore()}
                 >
                   录入本轮战果
                 </Button>
+                {Boolean(board.early_semifinal_pairs?.length) && (
+                  <Button size="small" onClick={() => openScore(true)}>
+                    录入半决赛战果
+                  </Button>
+                )}
                 <Button
                   size="small"
                   disabled={!board.has_score || statusGate(board.match.status !== 'LIVE')}
@@ -613,7 +620,7 @@ export default function MatchManage() {
                 />
               ) : (
                 <Form.Item label="赛制">
-                  <Typography.Text>{matchFormatLabel(board.match.bo)}</Typography.Text>
+                  <Typography.Text>{board.match.bo}</Typography.Text>
                 </Form.Item>
               )}
               <Form.Item name="captain_position" label="队长分路">
@@ -736,7 +743,7 @@ export default function MatchManage() {
           </Modal>
 
           <Modal
-            title={`录入${roundLabel(scoreRound, board.match.total_rounds, board.match.bo, board.match.custom_team_count)}战果（${scoreBo}）`}
+            title={`录入${roundLabel(scoreEditingRound, board.match.total_rounds, board.match.bo, board.match.custom_team_count)}战果（${scoreBo}）`}
             open={scoreOpen}
             okText="保存"
             cancelText="取消"
@@ -749,7 +756,7 @@ export default function MatchManage() {
             onCancel={() => setScoreOpen(false)}
             onOk={() => {
               if (saveScores.isPending) return;
-              if (board.current_round !== scoreEditingRound) {
+              if (scoreRound !== scoreOpenedFromRound) {
                 void message.warning('赛事轮次已变化，请重新打开比分窗口核对对阵');
                 return;
               }
@@ -787,23 +794,24 @@ export default function MatchManage() {
               saveScores.mutate(
                 {
                   matchId,
-                  roundNo: scoreRound,
+                  roundNo: scoreEditingRound,
                   pairs: pendingPairs.map((pair) => ({
                     teamOneId: pair.teamOneId,
                     teamTwoId: pair.teamTwoId,
                     scoreOne: pair.scoreOne,
                     scoreTwo: pair.scoreTwo,
                   })),
-                  remaining,
+                  remaining: earlySemifinal ? 0 : remaining,
                   advance:
                     board.match.status === 'LIVE' &&
+                    !earlySemifinal &&
                     !needsWildcard &&
                     !scorePairs.some((pair) => pair.scoreOne === pair.scoreTwo),
                 },
                 {
                   onSuccess: () => {
                     setScoreOpen(false);
-                    if (remaining === 0 && needsWildcard && board.match.status === 'LIVE') {
+                    if (remaining === 0 && !earlySemifinal && needsWildcard && board.match.status === 'LIVE') {
                       setWildcardTeamId(null);
                       setWildcardOpen(true);
                     }
@@ -816,11 +824,11 @@ export default function MatchManage() {
               {!isCoreAdmin && scorePairs.some((pair) => pair.hasScore) ? (
                 <Alert type="info" showIcon title="已录入战果的对阵不可修改" />
               ) : null}
-              {scorePairs.length > 1 ? (
+              {scorePairs.length > 1 && !earlySemifinal ? (
                 <Alert
                   type="info"
                   showIcon
-                  title="可以先录入已打完的对阵，全部对阵录入后自动晋级；六队首轮需选择额外晋级队伍，平局需另行处理。"
+                  title="可分批录入比分。八队首轮按半区确定半决赛对阵，六队首轮需要选择一支额外晋级队伍。"
                 />
               ) : null}
               {scorePairs.length ? (

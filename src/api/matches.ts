@@ -3,13 +3,9 @@ import { post, request } from './client';
 export const SIX_TEAM_FORMAT = '六队模式';
 export const SIX_TEAM_FORMAT_V2 = '六队模式2.0';
 export const EIGHT_TEAM_FORMAT = '八队模式';
-export const EIGHT_TEAM_FORMAT_V2 = '八队模式2.0';
-export function matchFormatLabel(bo: string) {
-  return bo === EIGHT_TEAM_FORMAT_V2 ? EIGHT_TEAM_FORMAT : bo;
-}
 
 export const CUSTOM_FORMAT = '自定义赛事';
-export const BO_OPTIONS = ['BO3', 'BO5', SIX_TEAM_FORMAT, EIGHT_TEAM_FORMAT_V2, CUSTOM_FORMAT];
+export const BO_OPTIONS = ['BO3', 'BO5', SIX_TEAM_FORMAT, EIGHT_TEAM_FORMAT, CUSTOM_FORMAT];
 export const CUSTOM_TEAM_COUNTS = [4, 6, 8];
 export const ROUND_FORMATS = ['BO1', 'BO3', 'BO5'];
 
@@ -18,7 +14,7 @@ export function matchTeamLimit(bo: string, customTeamCount = 0): number | null {
   if (bo === 'BO5') return 2;
   if (bo === 'BO3') return 4;
   if (bo === SIX_TEAM_FORMAT || bo === SIX_TEAM_FORMAT_V2) return 6;
-  if (bo === EIGHT_TEAM_FORMAT || bo === EIGHT_TEAM_FORMAT_V2) return 8;
+  if (bo === EIGHT_TEAM_FORMAT) return 8;
   return null;
 }
 export const MATCH_STATUSES = ['CREATED', 'LIVE', 'FINISHED'] as const;
@@ -28,8 +24,7 @@ export function boForRound(format: string, roundNo: number, roundFormats?: reado
   if (format === CUSTOM_FORMAT) return roundFormats?.[roundNo - 1] ?? 'BO3';
   if (format === SIX_TEAM_FORMAT) return roundNo === 2 ? 'BO1' : 'BO3';
   if (format === SIX_TEAM_FORMAT_V2) return roundNo >= 3 ? 'BO5' : 'BO3';
-  if (format === EIGHT_TEAM_FORMAT) return roundNo >= 3 ? 'BO5' : 'BO3';
-  if (format === EIGHT_TEAM_FORMAT_V2) return roundNo === 2 ? 'BO1' : 'BO3';
+  if (format === EIGHT_TEAM_FORMAT) return roundNo === 2 ? 'BO1' : 'BO3';
   return format;
 }
 
@@ -101,7 +96,7 @@ export function roundLabel(
   customTeamCount?: number,
 ) {
   const title = roundTitle(roundNo, totalRounds, format, customTeamCount);
-  if (format !== EIGHT_TEAM_FORMAT && format !== SIX_TEAM_FORMAT_V2) return title;
+  if (format !== SIX_TEAM_FORMAT_V2) return title;
   return `${roundNo >= 3 ? '第二天' : '第一天'} · ${title}`;
 }
 
@@ -224,6 +219,13 @@ export type BoardSign = {
   draft_rank?: string;
   draft_fee?: number;
 };
+type BoardScorePair = {
+  team_one: number;
+  team_two: number;
+  score_one: number;
+  score_two: number;
+  has_score: boolean;
+};
 export type MatchBoard = {
   match: {
     id: number;
@@ -252,13 +254,8 @@ export type MatchBoard = {
   current_round: number;
   round_ended: boolean;
   has_score: boolean;
-  round_pairs: {
-    team_one: number;
-    team_two: number;
-    score_one: number;
-    score_two: number;
-    has_score: boolean;
-  }[];
+  round_pairs: BoardScorePair[];
+  early_semifinal_pairs?: BoardScorePair[];
   budget: number;
   fmvp: {
     user_id: number;

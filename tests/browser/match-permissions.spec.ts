@@ -135,7 +135,7 @@ test('custom tournament creation submits the selected roster size, round formats
   await page.route('**/api/admin/match/create', (route) =>
     route.fulfill({ json: { id: 1, msg: '赛事已创建' } }),
   );
-  await page.goto('/matches?create=1');
+  await page.goto('/matches?create=1', { waitUntil: 'domcontentloaded' });
   await page.getByLabel('管理员账号').fill('core');
   await page.getByLabel('密码', { exact: true }).fill('fixture-only');
   await page.getByRole('button', { name: '登录', exact: true }).click();
@@ -143,7 +143,6 @@ test('custom tournament creation submits the selected roster size, round formats
   await dialog.getByLabel('赛事名称').fill('周末自定义赛');
   await dialog.getByLabel('赛制', { exact: true }).click();
   await expect(page.getByRole('option', { name: '八队模式', exact: true })).toHaveCount(1);
-  await expect(page.getByText('八队模式2.0', { exact: true })).toHaveCount(0);
   await expect(page.getByText('BO1', { exact: true })).toHaveCount(0);
   await page.getByRole('option', { name: 'BO5', exact: true }).click();
   await expect(dialog.getByText('10 人（2 队），一轮决胜，先赢 3 局夺冠。')).toBeVisible();

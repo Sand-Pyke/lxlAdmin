@@ -20,7 +20,6 @@ import { RankLabel } from './rank-label';
 import { RecentForm } from './recent-results';
 import {
   EIGHT_TEAM_FORMAT,
-  EIGHT_TEAM_FORMAT_V2,
   POSITION_OPTIONS,
   RANKS,
   SIX_TEAM_FORMAT,
@@ -129,7 +128,7 @@ function teamLimitHint(bo: string): string {
   if (bo === 'BO3') return '当前赛事为四队 BO3，不能选择多余的战队';
   if (bo === SIX_TEAM_FORMAT) return '当前赛事为六队模式，不能选择多余的战队';
   if (bo === SIX_TEAM_FORMAT_V2) return '当前赛事为六队模式2.0，不能选择多余的战队';
-  if (bo === EIGHT_TEAM_FORMAT || bo === EIGHT_TEAM_FORMAT_V2)
+  if (bo === EIGHT_TEAM_FORMAT)
     return '当前赛事为八队模式，不能选择多余的战队';
   return '不能选择更多战队';
 }

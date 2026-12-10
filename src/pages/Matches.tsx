@@ -4,7 +4,6 @@ import { PlusOutlined } from '@ant-design/icons';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
 import { params, post, request } from '../api/client';
-import { matchFormatLabel } from '../api/matches';
 import type { Match, MatchesResponse } from '../api/types';
 import Permit from '../components/Permit';
 import { useViewer } from '../auth';
@@ -161,7 +160,7 @@ export default function Matches() {
                 ),
               },
               { title: '状态', dataIndex: 'status', render: (value) => <Status value={value} /> },
-              { title: '赛制', dataIndex: 'bo', render: (bo: string) => matchFormatLabel(bo) },
+              { title: '赛制', dataIndex: 'bo' },
               {
                 title: '选手 / 队伍',
                 render: (_, row) => `${row.player_count} 人 / ${row.team_count} 队`,

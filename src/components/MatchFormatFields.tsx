@@ -4,7 +4,6 @@ import {
   BO_OPTIONS,
   CUSTOM_FORMAT,
   CUSTOM_TEAM_COUNTS,
-  matchFormatLabel,
   ROUND_FORMATS,
 } from '../api/matches';
 import { USER_RANKS } from '../api/user-actions';
@@ -62,14 +61,14 @@ export function MatchFormatFields({
               ? [
                   {
                     value: legacyFormat,
-                    label: matchFormatLabel(legacyFormat) + '（历史赛制）',
+                    label: legacyFormat + '（历史赛制）',
                     disabled: true,
                   },
                 ]
               : []),
             ...BO_OPTIONS.filter(
               (value) => (allowCustom || value !== CUSTOM_FORMAT) && (allowBo5 || value !== 'BO5'),
-            ).map((value) => ({ value, label: matchFormatLabel(value) })),
+            ).map((value) => ({ value, label: value })),
           ]}
         />
       </Form.Item>

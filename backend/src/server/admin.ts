@@ -1,10 +1,10 @@
 import {
   BO_OPTIONS as BO_LIST,
   CUSTOM_FORMAT,
+  EIGHT_TEAM_FORMAT,
   CUSTOM_TEAM_COUNTS,
   ROUND_FORMATS,
   matchTeamLimit,
-  matchFormatLabel,
   meetsSignupRank,
   signupRankError,
   MATCH_STATUSES,
@@ -18,6 +18,7 @@ import {
 import { Prisma, type Match } from '@prisma/client';
 import { prisma } from '@/lib/prisma';
 import { isLineupReady } from '@/lib/lineup-readiness';
+import { eightTeamSemifinals } from '@/lib/eight-team-semifinals';
 import { feeCardDisplay } from '@/lib/fee-reduction';
 import { refundMatchFeeCards } from '@/server/fee-card-use';
 import {
@@ -44,6 +45,8 @@ import {
   pairTeams,
   POSITIONS,
   rankFee,
+  resolveScore,
+  scoreMap,
   signRank,
   totalRoundsFor,
 } from '@/server/roster';
@@ -376,7 +379,7 @@ export async function setMatchBo(matchId: number, body: Record<string, unknown>,
     await updateMatchSignupRanks(tx, match, body);
     return updateMatchFormat(tx, match, format, isCoreAdmin);
   });
-  return { msg: `赛制已更新为 ${matchFormatLabel(format.bo)}${waitlistChangeText(result)}` };
+  return { msg: `赛制已更新为 ${format.bo}${waitlistChangeText(result)}` };
 }
 
 export async function setMatchFee(matchId: number, useFee: boolean, actorId?: number) {
@@ -470,7 +473,7 @@ export async function finishPick(matchId: number, actorId?: number) {
       teams.some((team) => (countsByTeam.get(team.id) ?? 0) !== POSITIONS.length)
     ) {
       throw badRequest(
-        `${matchFormatLabel(match.bo)}需要正好 ${limit} 支队伍，且每队选满 ${POSITIONS.length} 名选手`,
+        `${match.bo}需要正好 ${limit} 支队伍，且每队选满 ${POSITIONS.length} 名选手`,
       );
     }
   }
@@ -641,7 +644,6 @@ export async function loadTeamsBoard(matchId: number) {
   const roundNo = match.currentRound || 1;
   const { teams: rawTeams, rounds: allFrozenRounds, fmvpUser } = match;
   const signs = match.signups.filter((sign) => !sign.isWaitlisted);
-  const scores = match.scores.filter((score) => score.roundNo === roundNo);
   const frozenRounds = allFrozenRounds.filter((round) => round.roundNo === roundNo);
 
   const teams = match.captainPosition
@@ -662,27 +664,26 @@ export async function loadTeamsBoard(matchId: number) {
   const roundPairs: [number, number][] = frozenRounds.length
     ? frozenRounds.map((row) => [row.teamOneId, row.teamTwoId])
     : pairTeams(match, teams).filter((pair): pair is [number, number] => pair[1] !== null);
-  const scoreOf = (teamOneId: number, teamTwoId: number) => {
-    const direct = scores.find(
-      (score) => score.teamOneId === teamOneId && score.teamTwoId === teamTwoId,
-    );
-    if (direct) return [direct.scoreOne, direct.scoreTwo] as const;
-    const swapped = scores.find(
-      (score) => score.teamOneId === teamTwoId && score.teamTwoId === teamOneId,
-    );
-    if (swapped) return [swapped.scoreTwo, swapped.scoreOne] as const;
-    return null;
-  };
-  const round_pairs = roundPairs.map(([teamOneId, teamTwoId]) => {
-    const score = scoreOf(teamOneId, teamTwoId);
+  const scores = scoreMap(match.scores);
+  const boardPair = (round: number, teamOneId: number, teamTwoId: number) => {
+    const [scoreOne, scoreTwo] = resolveScore(scores, round, teamOneId, teamTwoId, [], new Map());
+    const hasScore = match.scores.some((score) => score.roundNo === round && (
+      (score.teamOneId === teamOneId && score.teamTwoId === teamTwoId) ||
+      (score.teamOneId === teamTwoId && score.teamTwoId === teamOneId)
+    ));
     return {
       team_one: teamOneId,
       team_two: teamTwoId,
-      score_one: score ? score[0] : 0,
-      score_two: score ? score[1] : 0,
-      has_score: Boolean(score),
+      score_one: scoreOne,
+      score_two: scoreTwo,
+      has_score: hasScore,
     };
-  });
+  };
+  const round_pairs = roundPairs.map(([one, two]) => boardPair(roundNo, one, two));
+  const early_semifinal_pairs = match.status === 'LIVE' && roundNo === 1 && match.bo === EIGHT_TEAM_FORMAT
+    ? eightTeamSemifinals(roundPairs, match.scores.filter((score) => score.roundNo === 1))
+        .map(({ teamOneId, teamTwoId }) => boardPair(2, teamOneId, teamTwoId))
+    : [];
   const has_score = round_pairs.length > 0 && round_pairs.every((pair) => pair.has_score);
 
   const all_round_pairs = allFrozenRounds.map((row) => ({
@@ -771,6 +772,7 @@ export async function loadTeamsBoard(matchId: number) {
     round_ended: match.roundEnded,
     has_score,
     round_pairs,
+    early_semifinal_pairs,
     all_round_pairs,
     budget: useFee ? budgetForTeamCount(totalFee, budgetTeams.length) : 0,
     total_fee: totalFee,
