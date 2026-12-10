@@ -122,6 +122,8 @@ model User {
   auctionLots          AuctionDraftLot[]
   auctionPicks         AuctionDraftPick[]
 
+  liveStreamRooms       LiveStreamRoom[]
+
   @@index([status])
 }
 
@@ -770,6 +772,38 @@ enum BetStatus {
   WON
   LOST
   REFUNDED
+}
+
+enum LiveStreamMode {
+  AUTO
+  LIVE
+  OFFLINE
+}
+
+enum LiveStreamSource {
+  REGULAR
+  SEASON
+}
+
+model LiveStreamRoom {
+  id        Int            @id @default(autoincrement())
+  userId    Int
+  url       String
+  mode      LiveStreamMode @default(AUTO)
+  manualDay String?
+  user      User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, url])
+}
+
+model LiveStreamReward {
+  id       Int              @id @default(autoincrement())
+  userId   Int
+  source   LiveStreamSource
+  matchId  Int
+  roundNo  Int
+
+  @@unique([source, matchId, roundNo, userId])
 }
 
 /// 冠军币钱包：余额 = 流水求和，可对账。

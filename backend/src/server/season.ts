@@ -11,6 +11,7 @@ import { readUpload } from '@/server/account';
 import { imageContentType, putUploadedImage } from '@/server/uploads';
 import { rankFee } from '@/server/roster';
 import { settleMarketsForSeasonScore } from '@/server/market-settlement';
+import { rewardSeasonStreamRound } from '@/server/stream-rewards';
 import { distributeSeasonPrizes } from '@/server/prize';
 import { activeTitleMap } from '@/server/records';
 import { activeNameplatesForUsers } from '@/server/nameplates';
@@ -1811,11 +1812,12 @@ export async function finishSeasonMatch(
   await prisma.$transaction(
     async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "TeamSeasonMatch" WHERE "id" = ${matchId} FOR UPDATE`;
+      await settleMarketsForSeasonScore(tx, matchId, scoreOne, scoreTwo);
+      await rewardSeasonStreamRound(tx, matchId);
       await tx.teamSeasonMatch.update({
         where: { id: matchId },
         data: { scoreOne, scoreTwo, status: 'FINISHED' },
       });
-      await settleMarketsForSeasonScore(tx, matchId, scoreOne, scoreTwo);
     },
     { timeout: 30000 },
   );

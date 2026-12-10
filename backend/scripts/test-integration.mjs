@@ -1203,6 +1203,113 @@ try {
   console.log(
     'PASS score settlement rollback, repeated payouts for the same wallet, refunds, final ranks and prize idempotency',
   );
+  const liveRoomsPath = '/api/admin/live-rooms';
+  assert.equal((await call(liveRoomsPath)).status, 401);
+  assert.equal((await call(liveRoomsPath, { cookie: cookies.admin })).status, 403);
+  const badRoom = await call(liveRoomsPath, {
+    method: 'POST',
+    cookie: cookies.core,
+    body: { userId: actors.player.id, url: 'javascript:throw new Error()' },
+  });
+  assert.equal(badRoom.status, 400);
+  const people = await (await call(liveRoomsPath + '?search=Fixture%231234', { cookie: cookies.core })).json();
+  assert.ok(people.users.some((user) => user.id === target.id));
+
+  const streamedMatch = await db.match.create({
+    data: { name: 'Livestream fixture', bo: 'BO3', status: 'LIVE', date: new Date(), teamCount: 4 },
+  });
+  const streamTeams = await db.team.createManyAndReturn({
+    data: ['A', 'B', 'C', 'D'].map((name, index) => ({
+      matchId: streamedMatch.id, name, sortOrder: index + 1,
+    })),
+  });
+  streamTeams.sort((one, two) => one.sortOrder - two.sortOrder);
+  await db.matchSignup.createMany({ data: [
+    { matchId: streamedMatch.id, teamId: streamTeams[0].id, userId: actors.player.id },
+    { matchId: streamedMatch.id, teamId: streamTeams[2].id, userId: target.id },
+  ] });
+  for (const [userId, suffix] of [
+    [actors.player.id, 'player'], [actors.player.id, 'second-room'], [target.id, 'offline'],
+    [actors.admin.id, 'not-playing'],
+  ]) {
+    await post(liveRoomsPath, cookies.core, { userId, url: `https://live.example/${suffix}` });
+  }
+  const streamRooms = async () =>
+    (await (await call(liveRoomsPath, { cookie: cookies.core })).json()).rooms;
+  const configured = await streamRooms();
+  assert.equal(configured.filter((room) => room.userId === actors.player.id && room.live).length, 2);
+  const offline = configured.find((room) => room.userId === target.id);
+  const notPlaying = configured.find((room) => room.userId === actors.admin.id);
+  assert.equal(offline.live, true);
+  assert.equal(notPlaying.live, false);
+  for (const [id, mode] of [[offline.id, 'OFFLINE'], [notPlaying.id, 'LIVE']]) {
+    assert.equal((await call(liveRoomsPath, {
+      cookie: cookies.core, method: 'PATCH', body: { id, mode },
+    })).status, 200);
+  }
+  const changed = await streamRooms();
+  assert.equal(changed.find((room) => room.id === offline.id).live, false);
+  assert.equal(changed.find((room) => room.id === notPlaying.id).live, true);
+
+  const saveRoundScore = (roundNo, one, two) => post('/api/admin/match/score', cookies.core, {
+    matchId: streamedMatch.id, roundNo, teamOneId: streamTeams[one].id, teamTwoId: streamTeams[two].id,
+    scoreOne: 2, scoreTwo: 0,
+  });
+  await Promise.all([saveRoundScore(1, 0, 1), saveRoundScore(1, 0, 1)]);
+  await saveRoundScore(1, 2, 3);
+  await post(`/api/admin/match/round/end/${streamedMatch.id}`, cookies.core, { roundNo: 1 });
+  await saveRoundScore(2, 0, 2);
+  await saveRoundScore(2, 0, 2);
+  const rewards = await db.liveStreamReward.findMany({
+    where: { source: 'REGULAR', matchId: streamedMatch.id }, orderBy: { roundNo: 'asc' },
+  });
+  assert.deepEqual(rewards.map(({ userId, roundNo }) => [userId, roundNo]), [
+    [actors.player.id, 1], [actors.player.id, 2],
+  ]);
+  const streamLedger = await db.pointTransaction.findMany({
+    where: { type: 'STREAM_REWARD' }, orderBy: { id: 'asc' },
+  });
+  assert.deepEqual(streamLedger.map(({ userId, amount, balanceAfter }) => [userId, amount, balanceAfter]), [
+    [actors.player.id, 200, 260], [actors.player.id, 200, 460],
+  ]);
+  console.log('PASS live-room permissions, account search, automatic and manual status, and idempotent 200-point round rewards');
+
+  await db.match.update({ where: { id: streamedMatch.id }, data: { status: 'FINISHED' } });
+  assert.equal((await call(liveRoomsPath, {
+    cookie: cookies.core, method: 'PATCH', body: { id: offline.id, mode: 'AUTO' },
+  })).status, 200);
+  const streamSeason = await db.teamSeason.create({
+    data: { name: 'Livestream season fixture', status: 'POINTS' },
+  });
+  const seasonOne = await db.teamSeasonTeam.create({
+    data: { seasonId: streamSeason.id, name: 'First' },
+  });
+  const seasonTwo = await db.teamSeasonTeam.create({
+    data: { seasonId: streamSeason.id, name: 'Second' },
+  });
+  await db.teamSeasonMember.createMany({ data: [
+    { teamId: seasonOne.id, userId: target.id, role: 'STARTER' },
+    { teamId: seasonOne.id, userId: actors.player.id, role: 'SUB' },
+  ] });
+  const streamedSeries = await db.teamSeasonMatch.create({ data: {
+    seasonId: streamSeason.id, teamOneId: seasonOne.id, teamTwoId: seasonTwo.id, scheduledAt: new Date(),
+  } });
+  await db.teamSeasonMatchSubstitution.create({ data: {
+    matchId: streamedSeries.id, teamId: seasonOne.id, starterUserId: target.id,
+    substituteUserId: actors.player.id, position: 'TOP',
+  } });
+  const seasonLive = await streamRooms();
+  assert.equal(seasonLive.find((room) => room.id === offline.id).live, false);
+  assert.equal(seasonLive.find((room) => room.userId === actors.player.id).live, true);
+  await post('/api/admin/season/match/finish', cookies.core, {
+    matchId: streamedSeries.id, scoreOne: 2, scoreTwo: 1,
+  });
+  const seasonRewards = await db.liveStreamReward.findMany({
+    where: { source: 'SEASON', matchId: streamedSeries.id },
+  });
+  assert.deepEqual(seasonRewards.map(({ userId }) => userId), [actors.player.id]);
+  assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance, 660);
+  console.log('PASS season match participation rewards the substitute who played');
   const csrf = await call('/api/admin/users/rank', {
     method: 'POST',
     cookie: cookies.core,

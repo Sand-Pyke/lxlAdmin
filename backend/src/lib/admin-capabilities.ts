@@ -22,6 +22,7 @@ export const ADMIN_CAPABILITIES = [
   'signups.season.cancel',
   'seasons.view',
   'videos.manage',
+  'streams.manage',
   'community.moderate',
   'signups.position',
   'markets.view',

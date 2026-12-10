@@ -15,6 +15,8 @@ import { eightTeamSemifinals } from '@/lib/eight-team-semifinals';
 import { statusStillBlocked } from '@/server/permissions';
 import { awardHeroProtectionCard } from '@/server/hero-protection';
 import { settleMarketsForRegularScore } from '@/server/market-settlement';
+import { rewardLiveStreamers } from '@/server/stream-rewards';
+import { streamDay } from '@/server/live-streams';
 import { distributeMatchPrizes } from '@/server/prize';
 import {
   activeMatchTeamWhere,
@@ -402,6 +404,52 @@ export async function endRound(
   return { kind: 'ok' as const, roundNo, finished: false, championTeamId: null };
 }
 
+async function rewardRegularStreamRound(
+  tx: Prisma.TransactionClient,
+  match: Match,
+  result: { roundNo: number; teamOneId: number; teamTwoId: number; scoreOne: number; scoreTwo: number },
+  earlySemifinal: boolean,
+) {
+  const { day, start, end } = streamDay(new Date());
+  const date = match.date ?? match.createdAt;
+  const { roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = result;
+  if (match.status !== 'LIVE' || date < start || date >= end) return;
+  if (!isValidBoScore(boForRound(match.bo, roundNo, match.roundFormats), scoreOne, scoreTwo)) return;
+
+  const participants = await tx.matchSignup.findMany({
+    where: {
+      matchId: match.id,
+      teamId: { in: [teamOneId, teamTwoId] },
+      isWaitlisted: false,
+      user: { liveStreamRooms: { some: {} } },
+    },
+    select: { userId: true },
+  });
+  if (!participants.length) return;
+  // 提前确定的八队半决赛已在比分写入前校验过。其余场次按正式轮次和已确定对阵核对。
+  if (!earlySemifinal) {
+    if (roundNo !== match.currentRound) return;
+    const frozen = await tx.matchRound.findMany({
+      where: { matchId: match.id, roundNo },
+      select: { teamOneId: true, teamTwoId: true },
+    });
+    const pairs = frozen.length || roundNo !== 1
+      ? frozen.map((row) => [row.teamOneId, row.teamTwoId])
+      : pairTeams(match, await tx.team.findMany({
+          where: activeMatchTeamWhere(match.id),
+          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+          select: { id: true },
+        }));
+    if (!pairs.some(([one, two]) =>
+      (one === teamOneId && two === teamTwoId) || (one === teamTwoId && two === teamOneId),
+    )) return;
+  }
+  await rewardLiveStreamers(
+    tx, { source: 'REGULAR', matchId: match.id, roundNo, name: match.name },
+    participants.map((member) => member.userId), day,
+  );
+}
+
 /** 手动设置某轮对战战果（几比几）。 */
 export async function setScore(input: {
   matchId: number;
@@ -519,6 +567,10 @@ export async function setScore(input: {
         data: { matchId, roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo },
       });
       await settleMarketsForRegularScore(tx, input);
+      if (match) {
+        const earlySemifinal = match.bo === EIGHT_TEAM_FORMAT && match.currentRound === 1 && roundNo === 2;
+        await rewardRegularStreamRound(tx, match, input, earlySemifinal);
+      }
     },
     { timeout: 30000 },
   );

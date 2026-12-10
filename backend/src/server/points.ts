@@ -17,6 +17,7 @@ export type LedgerType =
   | 'ADMIN_ADJUST'
   | 'ADMIN_RECHARGE'
   | 'PRIZE_GRANT'
+  | 'STREAM_REWARD'
   | 'ALL_IN_CARD_REWARD';
 
 /**

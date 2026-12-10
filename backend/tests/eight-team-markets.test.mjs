@@ -9,6 +9,7 @@ test('a resolved semifinal can open a round-two market while quarterfinals are s
   const quarterfinalScore = (teamOneId, teamTwoId) => ({ teamOneId, teamTwoId, scoreOne: 2, scoreTwo: 0 });
   const match = {
     id, name: '八队赛', status: 'LIVE', bo: '八队模式', currentRound: 1,
+    createdAt: new Date('2026-01-01T00:00:00Z'),
     scores: [quarterfinalScore(1, 2), quarterfinalScore(4, 3), quarterfinalScore(5, 6)],
   };
   const teams = Array.from({ length: 8 }, (_, index) => ({

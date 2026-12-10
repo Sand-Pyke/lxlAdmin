@@ -21,6 +21,7 @@ const MatchManage = lazy(() => import('./pages/MatchManage'));
 const SeasonManage = lazy(() => import('./pages/SeasonManage'));
 const Sponsors = lazy(() => import('./pages/Sponsors'));
 const Videos = lazy(() => import('./pages/Videos'));
+const LiveRooms = lazy(() => import('./pages/LiveRooms'));
 const Community = lazy(() => import('./pages/Community'));
 function Loading() {
   return (
@@ -147,6 +148,7 @@ export default function Application() {
                 <Route element={<PermissionGate core />}>
                   <Route path="shop" element={<Shop />} />
                   <Route path="markets" element={<Markets />} />
+                  <Route path="live-rooms" element={<LiveRooms />} />
                   <Route path="recharge" element={<Recharge />} />
                   <Route path="sponsors" element={<Sponsors />} />
                 </Route>
