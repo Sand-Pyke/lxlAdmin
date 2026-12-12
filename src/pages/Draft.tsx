@@ -1,10 +1,11 @@
 import { App as AntApp, Alert, Button, ConfigProvider, Result, theme } from 'antd';
+import { useEffect } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { BigScreenDraft } from '../components/draft/big-screen-draft';
 import { useViewer } from '../auth';
 import { can } from '../permissions/access';
-import { draftMusicQueryKey, loadDraftMusic } from '../api/draft';
+import { draftMusicChannelName, draftMusicQueryKey, loadDraftMusic } from '../api/draft';
 import '../styles/draft.css';
 
 export default function Draft({ balancedDraft = false }: { balancedDraft?: boolean }) {
@@ -12,12 +13,23 @@ export default function Draft({ balancedDraft = false }: { balancedDraft?: boole
   const viewer = useViewer();
   const valid = /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
   const allowed = can(viewer, 'draft.view') && can(viewer, 'draft.control');
+  const client = useQueryClient();
   const music = useQuery({
     queryKey: draftMusicQueryKey,
     queryFn: ({ signal }) => loadDraftMusic(signal),
     enabled: valid && allowed,
     staleTime: 0,
   });
+  useEffect(() => {
+    if (!valid || !allowed || typeof BroadcastChannel === 'undefined') return;
+    const channel = new BroadcastChannel(draftMusicChannelName);
+    channel.onmessage = (event) => {
+      if (event.data?.type === 'catalogue-changed') {
+        void client.invalidateQueries({ queryKey: draftMusicQueryKey });
+      }
+    };
+    return () => channel.close();
+  }, [valid, allowed, client]);
   if (!valid)
     return (
       <Result status="404" title="赛事编号无效" extra={<Link to="/matches">返回赛事管理</Link>} />

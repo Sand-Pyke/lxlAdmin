@@ -1347,6 +1347,18 @@ try {
   assert.equal(uploadedAudio.status, 206);
   assert.equal(uploadedAudio.headers.get('content-type'), 'audio/wav');
   assert.equal(await uploadedAudio.text(), 'WAVE');
+  const uploadedPath = uploadedMusic.tracks[1].src;
+  assert.equal(uploadedMusic.tracks[1].uploaded, true);
+  assert.equal((await call(uploadedPath, { method: 'DELETE' })).status, 401);
+  assert.equal(
+    (await call(`${musicPath}/fixture.mp3`, { cookie: cookies.core, method: 'DELETE' })).status,
+    404,
+  );
+  assert.equal((await call(uploadedPath, { cookie: cookies.core, method: 'DELETE' })).status, 200);
+  assert.equal((await call(uploadedPath, { cookie: cookies.core })).status, 404);
+  assert.equal((await call(uploadedPath, { cookie: cookies.core, method: 'DELETE' })).status, 200);
+  const remainingMusic = await (await call(musicPath, { cookie: cookies.core })).json();
+  assert.deepEqual(remainingMusic.tracks, music.tracks);
   await post('/api/logout', cookies.core, {});
   assert.equal((await (await call('/api/current_user')).json()).login, false);
   console.log('PASS CSRF protection, independent music catalogue/range serving and logout');

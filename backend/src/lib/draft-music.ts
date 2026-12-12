@@ -13,6 +13,7 @@ export function draftMusicTracks(files: { name: string; isFile(): boolean }[], u
     .map(({ name }) => ({
       name: uploaded ? name.match(uploadedMusicName)![1] : name.replace(/\.mp3$/i, ''),
       src: `${uploaded ? '/api/admin/draft/music' : '/assets/music'}/${encodeURIComponent(name)}`,
+      uploaded,
     }))
     .sort((a, b) => a.name.localeCompare(b.name, 'zh-CN', { numeric: true }));
 }

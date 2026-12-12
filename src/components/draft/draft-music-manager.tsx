@@ -1,8 +1,14 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CustomerServiceOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App, Button, Modal, Space, Spin, Typography, Upload } from 'antd';
-import { draftMusicQueryKey, loadDraftMusic, uploadDraftMusic } from '../../api/draft';
+import { Alert, App, Button, Modal, Popconfirm, Space, Spin, Typography, Upload } from 'antd';
+import {
+  deleteDraftMusic,
+  draftMusicChannelName,
+  draftMusicQueryKey,
+  loadDraftMusic,
+  uploadDraftMusic,
+} from '../../api/draft';
 
 export function DraftMusicManager() {
   const [open, setOpen] = useState(false);
@@ -18,6 +24,19 @@ export function DraftMusicManager() {
     onSuccess: async () => {
       await client.invalidateQueries({ queryKey: draftMusicQueryKey });
       void message.success('音乐已上传，可在大屏歌曲列表中选择');
+    },
+    onError: (error) => void message.error(error.message),
+  });
+  const remove = useMutation({
+    mutationFn: deleteDraftMusic,
+    onSuccess: async () => {
+      if (typeof BroadcastChannel !== 'undefined') {
+        const channel = new BroadcastChannel(draftMusicChannelName);
+        channel.postMessage({ type: 'catalogue-changed' });
+        channel.close();
+      }
+      await client.invalidateQueries({ queryKey: draftMusicQueryKey });
+      void message.success('音乐已删除');
     },
     onError: (error) => void message.error(error.message),
   });
@@ -68,7 +87,34 @@ export function DraftMusicManager() {
               style={{ margin: 0, maxHeight: '40vh', overflowY: 'auto', overflowWrap: 'anywhere' }}
             >
               {music.data.tracks.map((track) => (
-                <li key={track.src}>{track.name}</li>
+                <li key={track.src}>
+                  <Space style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>{track.name}</span>
+                    {track.uploaded ? (
+                      <Popconfirm
+                        title={`删除「${track.name}」？`}
+                        description="删除后，所有赛事的大屏歌曲列表都会移除这首歌。"
+                        okText="删除"
+                        cancelText="取消"
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => remove.mutate(track.src)}
+                      >
+                        <Button
+                          aria-label={`删除 ${track.name}`}
+                          size="small"
+                          type="text"
+                          danger
+                          disabled={remove.isPending}
+                          loading={remove.isPending && remove.variables === track.src}
+                        >
+                          删除
+                        </Button>
+                      </Popconfirm>
+                    ) : (
+                      <Typography.Text type="secondary">内置</Typography.Text>
+                    )}
+                  </Space>
+                </li>
               ))}
             </ul>
           ) : (

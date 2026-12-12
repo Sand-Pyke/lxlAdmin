@@ -2,17 +2,16 @@
 
 import { CheckOutlined, PauseOutlined, PlayCircleOutlined, SoundOutlined } from '@ant-design/icons';
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-
-export type DraftMusicTrack = { name: string; src: string };
+import { draftMusicChannelName, type DraftMusicTrack } from '../../api/draft';
 
 export function DraftMusicPlayer({ tracks }: { tracks: DraftMusicTrack[] }) {
-  const [selected, setSelected] = useState(tracks[0]);
+  const [selected, setSelected] = useState<DraftMusicTrack | undefined>(tracks[0]);
   const [playing, setPlaying] = useState(false);
   const [open, setOpen] = useState(false);
   const [volume, setVolume] = useState(45);
   const [error, setError] = useState('');
   const audioRef = useRef<HTMLAudioElement>(null);
-  // Switching src happens in the click handler; keep React from loading it again on render.
+  // Source switches are imperative so React does not reload audio on render.
   const initialSource = useRef(tracks[0]?.src);
   const channelRef = useRef<BroadcastChannel | null>(null);
   const enabledRef = useRef(false);
@@ -41,17 +40,30 @@ export function DraftMusicPlayer({ tracks }: { tracks: DraftMusicTrack[] }) {
     }
   }, []);
 
-  const pause = () => {
+  const pause = useCallback(() => {
     enabledRef.current = false;
     playVersion.current++;
     pendingRef.current = false;
     audioRef.current?.pause();
     setPlaying(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    if (selected ? tracks.some((track) => track.src === selected.src) : !tracks.length) return;
+    const next = tracks.length ? tracks[0] : undefined;
+    pause();
+    setError('');
+    if (audioRef.current) {
+      if (next) audioRef.current.src = next.src;
+      else audioRef.current.removeAttribute('src');
+      audioRef.current.load();
+    }
+    setSelected(next);
+  }, [selected, tracks, pause]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
-    const channel = new BroadcastChannel('lxl-draft-music');
+    const channel = new BroadcastChannel(draftMusicChannelName);
     channelRef.current = channel;
     channel.onmessage = (event) => {
       if (event.data?.type !== 'playing') return;

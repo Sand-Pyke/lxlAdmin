@@ -39,13 +39,14 @@ test('draft opens while the music catalogue is still loading', async ({ page }) 
   ).toBeVisible();
 });
 
-test('uploaded music appears in both draft players and can be selected', async ({ page }) => {
+test('uploaded music can be played in both draft modes and deleted', async ({ page }) => {
   await login(page, '/matches/1');
   const manage = page.getByRole('button', { name: '音乐管理', exact: true });
   const original = { name: '原有音乐', src: '/assets/music/fixture.wav' };
-  const track = { name: '现场配乐', src: '/api/admin/draft/music/fixture.wav' };
+  const track = { name: '现场配乐', src: '/api/admin/draft/music/fixture.wav', uploaded: true };
+  const context = page.context();
   let uploaded = false;
-  await page.route('**/api/admin/draft/music', async (route) => {
+  await context.route('**/api/admin/draft/music', async (route) => {
     if (route.request().method() === 'POST') {
       expect(route.request().postDataBuffer()?.includes(fixtureAudio())).toBe(true);
       uploaded = true;
@@ -54,9 +55,14 @@ test('uploaded music appears in both draft players and can be selected', async (
       await route.fulfill({ json: { tracks: uploaded ? [original, track] : [original] } });
     }
   });
-  await page.route(`**${track.src}`, (route) =>
-    route.fulfill({ contentType: 'audio/wav', body: fixtureAudio() }),
-  );
+  await context.route(`**${track.src}`, async (route) => {
+    if (route.request().method() === 'DELETE') {
+      uploaded = false;
+      await route.fulfill({ json: { ok: true } });
+    } else {
+      await route.fulfill({ contentType: 'audio/wav', body: fixtureAudio() });
+    }
+  });
   await manage.click();
   const manager = page.getByRole('dialog', { name: '大屏音乐管理' });
   await manager.locator('input[type=file]').setInputFiles({
@@ -77,6 +83,25 @@ test('uploaded music appears in both draft players and can be selected', async (
     await expect(page.getByRole('button', { name: '暂停背景音乐，展开歌曲列表' })).toBeVisible();
     if (entry === '大屏选人') await page.goBack();
   }
+
+  const settings = await context.newPage();
+  await settings.goto('/matches/1');
+  await settings.getByRole('button', { name: '音乐管理', exact: true }).click();
+  const deleteTrack = settings.getByRole('button', { name: '删除 现场配乐' });
+  await expect(settings.getByRole('button', { name: '删除 原有音乐' })).toHaveCount(0);
+  await deleteTrack.click();
+  await settings.getByRole('button', { name: '取消', exact: true }).click();
+  await expect(deleteTrack).toBeVisible();
+  await deleteTrack.click();
+  await settings.getByRole('button', { name: '删除', exact: true }).click();
+  await expect(deleteTrack).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '播放背景音乐，展开歌曲列表' })).toBeVisible();
+  await page.getByRole('button', { name: '播放背景音乐，展开歌曲列表' }).hover();
+  await expect(page.getByRole('button', { name: track.name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: original.name, exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  );
 });
 
 test('team selection submits one batch and enters while the follow-up read is pending', async ({

@@ -30,7 +30,8 @@ import { LEAGUE_LABEL, TEAMS_BY_LEAGUE, teamLogo } from '../../data/draft-teams'
 import { errorText } from './api-client';
 import { post, request } from '../../api/client';
 import { App } from 'antd';
-import { DraftMusicPlayer, type DraftMusicTrack } from './draft-music-player';
+import { DraftMusicPlayer } from './draft-music-player';
+import type { DraftMusicTrack } from '../../api/draft';
 
 export type Sign = {
   id: number;
@@ -821,10 +822,7 @@ export function BigScreenDraft({
 
   return (
     <main className="big-draft">
-      <DraftMusicPlayer
-        key={musicTracks.length ? 'loaded' : 'empty'}
-        tracks={musicTracks}
-      />
+      <DraftMusicPlayer tracks={musicTracks} />
       {stage === 'teams' ? (
         <section className="big-draft-stage big-draft-team-stage">
           <div className="big-draft-leagues">
