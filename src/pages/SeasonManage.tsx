@@ -29,6 +29,7 @@ import { post } from '../api/client';
 import { PRIZE_PLACE_LABELS, prizePoolFromJson } from '../api/matches';
 import {
   fetchSeasonBoard,
+  formatScheduleTime,
   groupByScheduleSlot,
   SEASON_SCHEDULE_MODE_LABEL,
   seasonMatchStageLabel,
@@ -92,13 +93,14 @@ export default function SeasonManage() {
     enabled: Number.isInteger(seasonId) && seasonId > 0,
   });
   const board = boardQuery.data;
+  const roundRobin = board?.season.schedule_mode === 'ROUND_ROBIN';
   const canSwapSchedule =
     isCoreAdmin &&
     (board?.matches ?? []).filter((match) => match.status !== 'FINISHED').length >= 2;
   const canGenerateSchedule =
     isCoreAdmin &&
     board?.season.status === 'DRAFTING' &&
-    board.season.schedule_mode === 'ROUND_ROBIN' &&
+    roundRobin &&
     board.matches.length === 0;
   const prizePool = prizePoolFromJson(board?.season.prize_pool_json ?? '');
   const prizePlaces = PRIZE_PLACES.filter((place) => (prizePool[place] ?? 0) > 0);
@@ -117,10 +119,10 @@ export default function SeasonManage() {
   const pointsMatches = (board?.matches ?? []).filter((match) => match.phase === 'POINTS');
   const pointsDone =
     pointsMatches.length > 0 && pointsMatches.every((match) => match.status === 'FINISHED');
-  const roundRobinPlayoffsReady = pointsDone && board?.season.schedule_mode === 'ROUND_ROBIN';
+  const roundRobinPlayoffsReady = pointsDone && roundRobin;
   const legacyPointsReady =
     pointsDone &&
-    board?.season.schedule_mode !== 'ROUND_ROBIN' &&
+    !roundRobin &&
     (board?.teams ?? []).filter((team) => team.division === 'NIRVANA').length >= 4;
   const swissMatches = useMemo(
     () => (board?.matches ?? []).filter((match) => match.phase === 'SWISS'),
@@ -153,7 +155,13 @@ export default function SeasonManage() {
       ? (board.teams.find((team) => team.final_rank === 1) ?? null)
       : null;
 
-  const scheduleGroups = useMemo(() => groupByScheduleSlot(board?.matches ?? []), [board]);
+  const scheduleGroups = useMemo(
+    () => groupByScheduleSlot(board?.matches ?? [], roundRobin),
+    [board, roundRobin],
+  );
+  const canRealignSchedule = (board?.matches ?? []).some(
+    (match) => !roundRobin || match.phase !== 'POINTS',
+  );
 
   const nirvanaPairTeams = (board?.teams ?? []).filter((team) =>
     nirvanaSemifinals.some((m) => m.team_one_id === team.id || m.team_two_id === team.id),
@@ -282,7 +290,7 @@ export default function SeasonManage() {
                   {canGenerateSchedule && (
                     <Popconfirm
                       title="生成 BO3 单循环赛程？"
-                      description="所有战队两两交手一次，从起始周六开始，每天北京时间 20:00 打一轮。生成后进入积分赛阶段。"
+                      description="所有战队两两交手一次。生成后进入积分赛，可逐场修改开赛时间，同一天可安排多场 BO3。"
                       okText="生成"
                       cancelText="取消"
                       onConfirm={() =>
@@ -305,10 +313,14 @@ export default function SeasonManage() {
                       </Button>
                     </Popconfirm>
                   )}
-                  {board.matches.length ? (
+                  {canRealignSchedule ? (
                     <Popconfirm
                       title="修正赛程时间？"
-                      description="按本届起始日期修正为北京时间，不影响对阵、比分、战绩或阵容。"
+                      description={
+                        roundRobin
+                          ? '按本届起始日期修正淘汰赛的默认开赛时间，保留组内循环的逐场排期。'
+                          : '按本届起始日期修正为北京时间，不影响对阵、比分、战绩或阵容。'
+                      }
                       okText="确认修正"
                       cancelText="取消"
                       onConfirm={() =>
@@ -551,12 +563,19 @@ export default function SeasonManage() {
                                       }}
                                     />
                                   )}
+                                  {roundRobin && group.key !== 'unset' && (
+                                    <Typography.Text type="secondary">
+                                      {formatScheduleTime(match.scheduled_at)}
+                                    </Typography.Text>
+                                  )}
                                   <span style={{ minWidth: 130 }}>
                                     {match.team_one?.name ?? '待定'}
                                     {match.team_one?.abbr ? `（${match.team_one.abbr}）` : ''}
                                   </span>
                                   <Tag>{match.bo}</Tag>
-                                  <Tag color="blue">{seasonMatchStageLabel(match)}</Tag>
+                                  {(!roundRobin || match.phase !== 'POINTS') && (
+                                    <Tag color="blue">{seasonMatchStageLabel(match)}</Tag>
+                                  )}
                                   <span style={{ minWidth: 130 }}>
                                     {match.team_two?.name ?? '待定'}
                                     {match.team_two?.abbr ? `（${match.team_two.abbr}）` : ''}

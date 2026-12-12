@@ -1311,6 +1311,111 @@ try {
   assert.deepEqual(seasonRewards.map(({ userId }) => userId), [actors.player.id]);
   assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance, 660);
   console.log('PASS season match participation rewards the substitute who played');
+
+  const groupSeason = await db.teamSeason.create({
+    data: {
+      name: 'Flexible round-robin schedule',
+      status: 'DRAFTING',
+      scheduleMode: 'ROUND_ROBIN',
+      startDate: new Date('2026-12-12T00:00:00+08:00'),
+    },
+  });
+  const groupPositions = ['TOP', 'JUG', 'MID', 'ADC', 'SUP'];
+  const groupTeams = await db.teamSeasonTeam.createManyAndReturn({
+    data: [1, 2, 3, 4].map((index) => ({
+      seasonId: groupSeason.id,
+      name: `Group team ${index}`,
+      sortOrder: index,
+    })),
+  });
+  const groupMembers = await db.user.createManyAndReturn({
+    data: Array.from({ length: 20 }, (_, index) => ({
+      username: `group-fixture-${index}`,
+      passwordHash,
+    })),
+  });
+  await db.teamSeasonMember.createMany({
+    data: groupMembers.map(({ id }, index) => ({
+      userId: id,
+      teamId: groupTeams[Math.floor(index / groupPositions.length)].id,
+      role: index % groupPositions.length === 0 ? 'CAPTAIN' : 'STARTER',
+      position: groupPositions[index % groupPositions.length],
+    })),
+  });
+  const groupResult = await post('/api/admin/season/schedule/generate', cookies.core, {
+    seasonId: groupSeason.id,
+  });
+  assert.equal(groupResult.count, 6);
+  const readGroupMatches = async () =>
+    (await (await call(`/api/admin/season/board/${groupSeason.id}`, { cookie: cookies.core })).json())
+      .matches;
+  const pairs = await readGroupMatches();
+  assert.equal(
+    new Set(
+      pairs.map(({ team_one_id, team_two_id }) => [team_one_id, team_two_id].sort().join('-')),
+    ).size,
+    6,
+  );
+  assert.ok(pairs.every((match) => match.bo === 'BO3' && match.round_no === 1));
+
+  const firstGroupMatch = pairs[0];
+  const sameTeamMatch = pairs.find(
+    (match) =>
+      match.id !== firstGroupMatch.id &&
+      [match.team_one_id, match.team_two_id].includes(firstGroupMatch.team_one_id),
+  );
+  const changeKickoff = (matchId, scheduledAt) =>
+    post('/api/admin/season/match/reschedule', cookies.core, { matchId, scheduledAt });
+  await changeKickoff(firstGroupMatch.id, '2026-12-15 19:00');
+  await changeKickoff(sameTeamMatch.id, '2026-12-15 22:00');
+  await post('/api/admin/season/reschedule', cookies.core, { seasonId: groupSeason.id });
+  const tuesday = (await readGroupMatches()).filter((match) => match.day_of_week === 2);
+  assert.deepEqual(tuesday.map((match) => match.scheduled_at), [
+    '2026-12-15T11:00:00.000Z',
+    '2026-12-15T14:00:00.000Z',
+  ]);
+  assert.deepEqual(tuesday.map((match) => match.id), [firstGroupMatch.id, sameTeamMatch.id]);
+
+  // A legacy schedule can have both duplicate positions and obsolete round numbers.
+  await changeKickoff(sameTeamMatch.id, '2026-12-15 19:00');
+  await db.teamSeasonMatch.update({
+    where: { id: sameTeamMatch.id },
+    data: { scheduleOrder: 0, roundNo: 5 },
+  });
+  await post('/api/admin/season/match/swap-schedule', cookies.core, {
+    seasonId: groupSeason.id,
+    sourceMatchId: firstGroupMatch.id,
+    targetMatchId: sameTeamMatch.id,
+  });
+  const swapped = (await readGroupMatches()).filter((match) => match.day_of_week === 2);
+  assert.deepEqual(
+    swapped.map(({ id, round_no, team_one_id, team_two_id }) => [
+      id,
+      round_no,
+      team_one_id,
+      team_two_id,
+    ]),
+    [
+      [sameTeamMatch.id, 5, sameTeamMatch.team_one_id, sameTeamMatch.team_two_id],
+      [firstGroupMatch.id, 1, firstGroupMatch.team_one_id, firstGroupMatch.team_two_id],
+    ],
+  );
+  const earlierMatch = pairs[1];
+  await post('/api/admin/season/match/swap-schedule', cookies.core, {
+    seasonId: groupSeason.id,
+    sourceMatchId: firstGroupMatch.id,
+    targetMatchId: earlierMatch.id,
+  });
+  const afterMove = await readGroupMatches();
+  assert.equal(
+    afterMove.find((match) => match.id === firstGroupMatch.id).scheduled_at,
+    earlierMatch.scheduled_at,
+  );
+  assert.deepEqual(
+    afterMove.filter((match) => match.day_of_week === 2).map((match) => match.id),
+    [sameTeamMatch.id, earlierMatch.id],
+  );
+  console.log('PASS round-robin per-match kickoffs, schedule repair and swapping legacy slots');
   const csrf = await call('/api/admin/users/rank', {
     method: 'POST',
     cookie: cookies.core,

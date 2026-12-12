@@ -40,6 +40,11 @@ function datePartsInShanghai(date: Date) {
   );
 }
 
+function weekdayInShanghai(date: Date) {
+  const parts = datePartsInShanghai(date);
+  return new Date(Date.UTC(parts.get('year')!, parts.get('month')! - 1, parts.get('day')!)).getUTCDay();
+}
+
 /** 将上海时区的本地时间转换为瞬时时间，不依赖 Node 进程的时区配置。 */
 function shanghaiDateTime(year: number, month: number, day: number, hour: number, minute: number) {
   const targetAsUtc = Date.UTC(year, month - 1, day, hour, minute);
@@ -287,33 +292,28 @@ function buildRoundRobinSchedule(teamIds: number[], startDate: Date) {
   if (slots.length % 2 !== 0) slots.push(null);
   const rounds = slots.length - 1;
   const firstSaturday = firstSaturdayOfWeek(startDate);
-  const matches: {
-    roundNo: number;
-    scheduleOrder: number;
-    dayOfWeek: number;
-    scheduledAt: Date;
-    teamOneId: number;
-    teamTwoId: number;
-  }[] = [];
+  const pairings: { teamOneId: number; teamTwoId: number }[] = [];
   for (let round = 0; round < rounds; round++) {
-    const scheduledAt = atTimeOfDay(firstSaturday, round, 20, 0);
     for (let i = 0; i < slots.length / 2; i++) {
       const teamOneId = slots[i];
       const teamTwoId = slots[slots.length - 1 - i];
       if (teamOneId === null || teamTwoId === null) continue;
-      matches.push({
-        roundNo: round + 1,
-        scheduleOrder: i,
-        dayOfWeek: (6 + round) % 7,
-        scheduledAt,
-        teamOneId,
-        teamTwoId,
-      });
+      pairings.push({ teamOneId, teamTwoId });
     }
     // 固定第一支队伍，其余轮转；奇数队使用空位表示轮空。
     slots.splice(1, 0, slots.pop()!);
   }
-  return matches;
+  // 默认排期尽量让不同队伍同期开赛。生成后每场可独立调整。
+  const matchesPerDay = Math.floor(teamIds.length / 2);
+  return pairings.map((pairing, scheduleOrder) => {
+    const dayOffset = Math.floor(scheduleOrder / matchesPerDay);
+    return {
+      ...pairing,
+      scheduleOrder,
+      dayOfWeek: (6 + dayOffset) % 7,
+      scheduledAt: atTimeOfDay(firstSaturday, dayOffset, 20, 0),
+    };
+  });
 }
 
 function playoffKickoff(startDate: Date, teamCount: number, sunday = false) {
@@ -392,8 +392,8 @@ export async function realignSeasonSchedule(seasonId: number) {
   const firstSaturday = firstSaturdayOfWeek(startDate);
   const updates = season.matches.flatMap((match) => {
     let scheduledAt: Date | null = null;
-    if (match.phase === 'POINTS') {
-      // 单循环第 N 轮排在第 N 天，每晚 20:00。
+    if (match.phase === 'POINTS' && season.scheduleMode !== 'ROUND_ROBIN') {
+      // 旧涅槃组按原有轮次校正。
       scheduledAt = atTimeOfDay(firstSaturday, match.roundNo - 1, 20, 0);
     } else if (match.phase === 'SWISS') {
       // 瑞士轮：R1+R2 周六、R3 周日。
@@ -420,7 +420,10 @@ export async function realignSeasonSchedule(seasonId: number) {
 
   await prisma.$transaction(
     updates.map(({ id, scheduledAt }) =>
-      prisma.teamSeasonMatch.update({ where: { id }, data: { scheduledAt } }),
+      prisma.teamSeasonMatch.update({
+        where: { id },
+        data: { scheduledAt, dayOfWeek: weekdayInShanghai(scheduledAt) },
+      }),
     ),
   );
   return {
@@ -440,7 +443,7 @@ export async function updateSeasonMatchSchedule(matchId: number, scheduledAt: un
 
   await prisma.teamSeasonMatch.update({
     where: { id: matchId },
-    data: { scheduledAt: date },
+    data: { scheduledAt: date, dayOfWeek: weekdayInShanghai(date) },
   });
   return { msg: '开赛时间已更新', scheduled_at: date.toISOString() };
 }
@@ -456,14 +459,12 @@ export async function swapSeasonMatchSchedule(
   await prisma.$transaction(async (tx) => {
     await tx.$queryRaw`
       SELECT id FROM "TeamSeasonMatch"
-      WHERE "seasonId" = ${seasonId} AND id IN (${sourceMatchId}, ${targetMatchId})
+      WHERE "seasonId" = ${seasonId}
       ORDER BY id FOR UPDATE
     `;
     const matches = await tx.teamSeasonMatch.findMany({
-      where: {
-        seasonId,
-        id: { in: [sourceMatchId, targetMatchId] },
-      },
+      where: { seasonId },
+      orderBy: [{ scheduledAt: 'asc' }, { scheduleOrder: 'asc' }, { roundNo: 'asc' }, { id: 'asc' }],
       select: {
         id: true,
         scheduledAt: true,
@@ -471,17 +472,45 @@ export async function swapSeasonMatchSchedule(
         roundNo: true,
         scheduleOrder: true,
         status: true,
+        phase: true,
+        season: { select: { scheduleMode: true } },
       },
     });
-    if (matches.length !== 2) throw notFound('赛程不存在或不属于该战队赛');
-    if (matches.some((match) => match.status === 'FINISHED')) {
+    const source = matches.find((match) => match.id === sourceMatchId);
+    const target = matches.find((match) => match.id === targetMatchId);
+    if (!source || !target) throw notFound('赛程不存在或不属于该战队赛');
+    if (source.status === 'FINISHED' || target.status === 'FINISHED') {
       throw badRequest('已结束的比赛不能调整赛程');
     }
 
-    const byId = new Map(matches.map((match) => [match.id, match]));
-    const source = byId.get(sourceMatchId);
-    const target = byId.get(targetMatchId);
-    if (!source || !target) throw notFound('赛程不存在或不属于该战队赛');
+    if (
+      source.season.scheduleMode === 'ROUND_ROBIN' &&
+      source.phase === 'POINTS' &&
+      target.phase === 'POINTS'
+    ) {
+      // 旧赛程不同轮次可以有重复顺序。按当前列表顺序交换位置后，重新编号这两个时间段。
+      const times = new Set([source.scheduledAt.getTime(), target.scheduledAt.getTime()]);
+      const positions = new Map<number, number>();
+      for (const slot of matches) {
+        const time = slot.scheduledAt.getTime();
+        if (!times.has(time)) continue;
+        const scheduleOrder = positions.get(time) ?? 0;
+        positions.set(time, scheduleOrder + 1);
+        const occupant =
+          slot.id === sourceMatchId ? target : slot.id === targetMatchId ? source : slot;
+        if (occupant.id === slot.id && occupant.scheduleOrder === scheduleOrder) continue;
+        await tx.teamSeasonMatch.update({
+          where: { id: occupant.id },
+          data: {
+            scheduledAt: slot.scheduledAt,
+            dayOfWeek: weekdayInShanghai(slot.scheduledAt),
+            scheduleOrder,
+          },
+        });
+      }
+      return;
+    }
+
     await Promise.all([
       tx.teamSeasonMatch.update({
         where: { id: sourceMatchId },

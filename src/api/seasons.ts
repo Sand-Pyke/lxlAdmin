@@ -1,4 +1,4 @@
-import { request } from './client';
+import { request } from './client.ts';
 
 export const SEASON_SCHEDULE_MODE_LABEL = {
   ROUND_ROBIN: '组内循环',
@@ -139,6 +139,10 @@ const timeFormatter = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hourCycle: 'h23',
 });
+
+export function formatScheduleTime(scheduledAt: string) {
+  return timeFormatter.format(new Date(scheduledAt));
+}
 const dayFormatter = new Intl.DateTimeFormat('zh-CN', {
   timeZone: TIME_ZONE,
   month: '2-digit',
@@ -160,6 +164,7 @@ const dayLabel = (value: Date) => {
 
 export function groupByScheduleSlot<T extends { scheduled_at: string | null }>(
   matches: T[],
+  groupByDay = false,
 ): ScheduleSlotGroup<T>[] {
   const buckets = new Map<string, { label: string; sortKey: number; matches: T[] }>();
   for (const match of matches) {
@@ -175,14 +180,23 @@ export function groupByScheduleSlot<T extends { scheduled_at: string | null }>(
       continue;
     }
     const time = timeFormatter.format(date);
-    const key = `${dateKeyFormatter.format(date)} ${time}`;
-    const bucket = buckets.get(key) ?? { label: `${dayLabel(date)} ${time}`, sortKey: date.getTime(), matches: [] };
+    const day = dateKeyFormatter.format(date);
+    const key = groupByDay ? day : `${day} ${time}`;
+    const label = groupByDay ? dayLabel(date) : `${dayLabel(date)} ${time}`;
+    const bucket = buckets.get(key) ?? { label, sortKey: date.getTime(), matches: [] };
     bucket.matches.push(match);
     buckets.set(key, bucket);
   }
   return [...buckets.entries()]
     .sort(([, a], [, b]) => a.sortKey - b.sortKey)
-    .map(([key, bucket]) => ({ key, label: bucket.label, matches: bucket.matches }));
+    .map(([key, bucket]) => ({
+      key,
+      label: bucket.label,
+      matches:
+        groupByDay && key !== 'unset'
+          ? bucket.matches.sort((a, b) => Date.parse(a.scheduled_at!) - Date.parse(b.scheduled_at!))
+          : bucket.matches,
+    }));
 }
 
 export function fetchSeasonBoard(id: number) {
