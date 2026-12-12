@@ -15,7 +15,7 @@ import { Readable } from 'node:stream';
 import { NextResponse } from 'next/server';
 import OSS from 'ali-oss';
 import { ossEnabled, ossEndpoint } from '@/lib/oss-endpoint';
-import { assetRoot } from '@/lib/storage-paths';
+import { assetRoot, uploadRoot } from '@/lib/storage-paths';
 import { thumbnailWidth } from '@/lib/image-thumbnail';
 import { createImageDelivery, IMAGE_KINDS, isUploadedImageName, type ImageKind } from '@/server/image-delivery';
 
@@ -51,10 +51,7 @@ export function imageContentType(nameOrExt: string) {
 
 /** 上传文件本地落盘目录；容器里通过 UPLOAD_DIR 指向挂载出来的数据目录。 */
 export function uploadDir(kind: UploadKind) {
-  const root = process.env.UPLOAD_DIR
-    ? path.resolve(process.env.UPLOAD_DIR)
-    : path.join(process.cwd(), 'data', 'uploads');
-  return path.join(root, kind);
+  return path.join(uploadRoot(), kind);
 }
 
 /** 历史上传文件曾经落在 public/ 下，这里只做只读兜底。 */
@@ -110,10 +107,7 @@ function getImageDelivery() {
         return publicBase ? `${publicBase}/${key.replace(/^\/+/, '')}` : null;
       },
       objectKey: (kind, name) => ossKey(kind as UploadKind, name),
-      uploadRoot: () =>
-        process.env.UPLOAD_DIR
-          ? path.resolve(process.env.UPLOAD_DIR)
-          : path.join(process.cwd(), 'data', 'uploads'),
+      uploadRoot,
       publicRoot: assetRoot(),
     });
   }

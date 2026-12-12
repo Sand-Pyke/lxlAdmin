@@ -7,6 +7,12 @@ export function assetRoot() {
     : path.join(process.cwd(), 'public', 'assets');
 }
 
+export function uploadRoot() {
+  return process.env.UPLOAD_DIR
+    ? path.resolve(process.env.UPLOAD_DIR)
+    : path.join(process.cwd(), 'data', 'uploads');
+}
+
 export function safeAssetPath(root: string, segments: string[]) {
   if (
     !segments.length ||

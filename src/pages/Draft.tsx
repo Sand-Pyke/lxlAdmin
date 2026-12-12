@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { BigScreenDraft } from '../components/draft/big-screen-draft';
 import { useViewer } from '../auth';
 import { can } from '../permissions/access';
-import { loadDraftMusic } from '../api/draft';
+import { draftMusicQueryKey, loadDraftMusic } from '../api/draft';
 import '../styles/draft.css';
 
 export default function Draft({ balancedDraft = false }: { balancedDraft?: boolean }) {
@@ -13,10 +13,10 @@ export default function Draft({ balancedDraft = false }: { balancedDraft?: boole
   const valid = /^\d+$/.test(id) && Number.isSafeInteger(Number(id)) && Number(id) > 0;
   const allowed = can(viewer, 'draft.view') && can(viewer, 'draft.control');
   const music = useQuery({
-    queryKey: ['draft-music'],
+    queryKey: draftMusicQueryKey,
     queryFn: ({ signal }) => loadDraftMusic(signal),
     enabled: valid && allowed,
-    staleTime: 5 * 60_000,
+    staleTime: 0,
   });
   if (!valid)
     return (

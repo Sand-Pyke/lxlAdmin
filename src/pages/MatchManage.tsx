@@ -52,6 +52,7 @@ import { can } from '../permissions/access';
 import { useViewer } from '../auth';
 import { QueryError, Refresh, Status, dateText, label } from '../components/shared';
 import { teamLogo } from '../data/draft-teams';
+import { DraftMusicManager } from '../components/draft/draft-music-manager';
 
 type ScorePair = {
   teamOneId: number;
@@ -513,6 +514,7 @@ export default function MatchManage() {
                 >
                   大屏选人 2.0
                 </Button>
+                {can(viewer, 'draft.view') && can(viewer, 'draft.control') && <DraftMusicManager />}
                 {can(viewer, 'draft.view') ? (
                   <Button
                     size="small"

@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { fixtureAudio } from '../draft-fixture.mjs';
 async function login(page: Page, path = '/matches') {
   await page.goto(path);
   await page.getByLabel('管理员账号').fill('core');
@@ -36,6 +37,46 @@ test('draft opens while the music catalogue is still loading', async ({ page }) 
   await expect(
     page.getByRole('button', { name: '播放背景音乐，展开歌曲列表', exact: true }),
   ).toBeVisible();
+});
+
+test('uploaded music appears in both draft players and can be selected', async ({ page }) => {
+  await login(page, '/matches/1');
+  const manage = page.getByRole('button', { name: '音乐管理', exact: true });
+  const original = { name: '原有音乐', src: '/assets/music/fixture.wav' };
+  const track = { name: '现场配乐', src: '/api/admin/draft/music/fixture.wav' };
+  let uploaded = false;
+  await page.route('**/api/admin/draft/music', async (route) => {
+    if (route.request().method() === 'POST') {
+      expect(route.request().postDataBuffer()?.includes(fixtureAudio())).toBe(true);
+      uploaded = true;
+      await route.fulfill({ status: 201, json: { ok: true } });
+    } else {
+      await route.fulfill({ json: { tracks: uploaded ? [original, track] : [original] } });
+    }
+  });
+  await page.route(`**${track.src}`, (route) =>
+    route.fulfill({ contentType: 'audio/wav', body: fixtureAudio() }),
+  );
+  await manage.click();
+  const manager = page.getByRole('dialog', { name: '大屏音乐管理' });
+  await manager.locator('input[type=file]').setInputFiles({
+    name: '现场配乐.wav',
+    mimeType: 'audio/wav',
+    buffer: fixtureAudio(),
+  });
+  await expect(manager.getByRole('list')).toContainText(track.name);
+  await page.keyboard.press('Escape');
+  await expect(manager).toBeHidden();
+
+  for (const entry of ['大屏选人', '大屏选人 2.0']) {
+    await page.getByRole('button', { name: entry, exact: true }).click();
+    await page.getByRole('button', { name: '播放背景音乐，展开歌曲列表' }).hover();
+    const song = page.getByRole('button', { name: track.name, exact: true });
+    await song.click();
+    await expect(song).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.getByRole('button', { name: '暂停背景音乐，展开歌曲列表' })).toBeVisible();
+    if (entry === '大屏选人') await page.goBack();
+  }
 });
 
 test('team selection submits one batch and enters while the follow-up read is pending', async ({

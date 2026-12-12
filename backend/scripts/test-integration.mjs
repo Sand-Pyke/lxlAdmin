@@ -66,6 +66,7 @@ let service;
 const db = new PrismaClient({ datasources: { db: { url: databaseUrl } } });
 const base = `http://127.0.0.1:${apiPort}`;
 async function call(route, { cookie, method = 'GET', body, headers = {} } = {}) {
+  const multipart = body instanceof FormData;
   return fetch(base + route, {
     method,
     headers: {
@@ -74,14 +75,14 @@ async function call(route, { cookie, method = 'GET', body, headers = {} } = {}) 
       ...(cookie ? { cookie } : {}),
       ...(body
         ? {
-            'content-type': 'application/json',
+            ...(!multipart ? { 'content-type': 'application/json' } : {}),
             origin: 'https://admin.fixture',
             'sec-fetch-site': 'same-origin',
           }
         : {}),
       ...headers,
     },
-    ...(body ? { body: JSON.stringify(body) } : {}),
+    ...(body ? { body: multipart ? body : JSON.stringify(body) } : {}),
     signal: AbortSignal.timeout(10000),
   });
 }
@@ -1323,6 +1324,29 @@ try {
   assert.equal(await audio.text(), '234');
   const music = await (await call('/api/admin/draft/music', { cookie: cookies.core })).json();
   assert.equal(music.tracks[0].src, '/assets/music/fixture.mp3');
+  const upload = new FormData();
+  const wav = Buffer.from('RIFF0000WAVE');
+  upload.set('file', new Blob([wav], { type: 'audio/wav' }), '选人 BGM.wav');
+  const musicPath = '/api/admin/draft/music';
+  assert.equal((await call(musicPath, { method: 'POST', body: upload })).status, 401);
+  assert.equal(
+    (await call(musicPath, { cookie: cookies.core, method: 'POST', body: upload })).status,
+    201,
+  );
+  upload.set('file', new Blob(['invalid audio']), 'invalid.wav');
+  assert.equal(
+    (await call(musicPath, { cookie: cookies.core, method: 'POST', body: upload })).status,
+    400,
+  );
+  const uploadedMusic = await (await call(musicPath, { cookie: cookies.core })).json();
+  assert.deepEqual(uploadedMusic.tracks.map(({ name }) => name), ['fixture', '选人 BGM']);
+  const uploadedAudio = await call(uploadedMusic.tracks[1].src, {
+    cookie: cookies.core,
+    headers: { range: 'bytes=8-11' },
+  });
+  assert.equal(uploadedAudio.status, 206);
+  assert.equal(uploadedAudio.headers.get('content-type'), 'audio/wav');
+  assert.equal(await uploadedAudio.text(), 'WAVE');
   await post('/api/logout', cookies.core, {});
   assert.equal((await (await call('/api/current_user')).json()).login, false);
   console.log('PASS CSRF protection, independent music catalogue/range serving and logout');

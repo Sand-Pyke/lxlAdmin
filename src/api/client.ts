@@ -7,9 +7,12 @@ export class ApiError extends Error {
   }
 }
 
-export async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+export async function request<T>(
+  path: string,
+  { timeoutMs = 20_000, ...options }: RequestInit & { timeoutMs?: number } = {},
+): Promise<T> {
   if (!path.startsWith('/api/')) throw new Error('接口地址必须以 /api/ 开头');
-  const timeout = AbortSignal.timeout(20_000);
+  const timeout = AbortSignal.timeout(timeoutMs);
   let response: Response;
   try {
     response = await fetch(path, {

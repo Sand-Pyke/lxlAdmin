@@ -822,7 +822,7 @@ export function BigScreenDraft({
   return (
     <main className="big-draft">
       <DraftMusicPlayer
-        key={musicTracks.map((track) => track.src).join('|')}
+        key={musicTracks.length ? 'loaded' : 'empty'}
         tracks={musicTracks}
       />
       {stage === 'teams' ? (

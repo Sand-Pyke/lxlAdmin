@@ -171,7 +171,11 @@ export function DraftMusicPlayer({ tracks }: { tracks: DraftMusicTrack[] }) {
                     aria-pressed={selected?.src === track.src}
                   >
                     <span>{track.name}</span>
-                    {selected?.src === track.src ? <CheckOutlined /> : <PlayCircleOutlined />}
+                    {selected?.src === track.src ? (
+                      <CheckOutlined aria-hidden />
+                    ) : (
+                      <PlayCircleOutlined aria-hidden />
+                    )}
                   </button>
                 </li>
               ))}
