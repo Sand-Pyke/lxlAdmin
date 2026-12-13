@@ -42,7 +42,9 @@ function datePartsInShanghai(date: Date) {
 
 function weekdayInShanghai(date: Date) {
   const parts = datePartsInShanghai(date);
-  return new Date(Date.UTC(parts.get('year')!, parts.get('month')! - 1, parts.get('day')!)).getUTCDay();
+  return new Date(
+    Date.UTC(parts.get('year')!, parts.get('month')! - 1, parts.get('day')!),
+  ).getUTCDay();
 }
 
 /** 将上海时区的本地时间转换为瞬时时间，不依赖 Node 进程的时区配置。 */
@@ -265,6 +267,18 @@ export async function updateSeason(seasonId: number, body: Record<string, unknow
   }
 
   return withSeasonTeamLock(seasonId, async (tx) => {
+    if (scheduleMode) {
+      const current = await tx.teamSeason.findUnique({
+        where: { id: seasonId },
+        include: { _count: { select: { matches: true } } },
+      });
+      if (
+        current &&
+        current.scheduleMode !== scheduleMode &&
+        (current.status === 'LOCKED' || current._count.matches)
+      )
+        throw badRequest('名单已锁定或已有赛程，不能切换赛制');
+    }
     if (teamRankLimits?.teamMaxRank) {
       const teams = await tx.teamSeasonTeam.findMany({
         where: { seasonId },
@@ -322,12 +336,61 @@ function playoffKickoff(startDate: Date, teamCount: number, sunday = false) {
   return atTimeOfDay(firstSaturdayOfWeek(startDate), weekend + (sunday ? 1 : 0), 19, 30);
 }
 
+export async function setSeasonRosterLock(seasonId: number, locked: unknown) {
+  if (typeof locked !== 'boolean') throw badRequest('请选择锁定或解锁');
+  return withSeasonTeamLock(seasonId, async (tx) => {
+    const season = await tx.teamSeason.findUnique({ where: { id: seasonId } });
+    if (!season) throw notFound('战队赛不存在');
+    if (
+      season.scheduleMode !== 'ROUND_ROBIN' ||
+      (locked ? season.status !== 'DRAFTING' : !['LOCKED', 'POINTS'].includes(season.status))
+    ) {
+      throw badRequest('当前阶段不能执行此操作，请刷新后重试');
+    }
+    if (
+      !locked &&
+      (await tx.teamSeasonMatch.findFirst({
+        where: {
+          seasonId,
+          OR: [
+            { phase: { not: 'POINTS' } },
+            { status: { not: 'CREATED' } },
+            { records: { some: {} } },
+            { recordsConfirmed: true },
+            { importTarget: true },
+            { scoreOne: { gt: 0 } },
+            { scoreTwo: { gt: 0 } },
+          ],
+        },
+        select: { id: true },
+      }))
+    )
+      throw badRequest('已有比赛开始、录入战绩或正在导入，不能解锁');
+    await tx.teamSeason.update({
+      where: { id: seasonId },
+      data: { status: locked ? 'LOCKED' : 'DRAFTING' },
+    });
+    return { msg: locked ? '名单已锁定，报名已截止' : '报名已重新开放，原赛程已保留为草稿' };
+  });
+}
+
+const pairKey = ({ teamOneId: a, teamTwoId: b }: { teamOneId: number; teamTwoId: number }) =>
+  a < b ? a + '-' + b : b + '-' + a;
+
 export async function generateRoundRobinSchedule(seasonId: number) {
   return withSeasonTeamLock(seasonId, async (tx) => {
     const season = await tx.teamSeason.findUnique({
       where: { id: seasonId },
       include: {
-        _count: { select: { matches: true } },
+        matches: {
+          select: {
+            teamOneId: true,
+            teamTwoId: true,
+            scheduledAt: true,
+            scheduleOrder: true,
+            phase: true,
+          },
+        },
         teams: {
           orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
           include: {
@@ -337,8 +400,7 @@ export async function generateRoundRobinSchedule(seasonId: number) {
       },
     });
     if (!season) throw notFound('战队赛不存在');
-    if (season._count.matches) throw badRequest('本届已有赛程');
-    if (season.status !== 'DRAFTING') throw badRequest('仅组队阶段可以生成赛程');
+    if (season.status !== 'LOCKED') throw badRequest('请先锁定名单');
     if (season.scheduleMode !== 'ROUND_ROBIN') throw badRequest('请先选择组内循环赛程模式');
     if (season.teams.length < 4) throw badRequest('单循环至少需要四支战队');
 
@@ -363,11 +425,33 @@ export async function generateRoundRobinSchedule(seasonId: number) {
       season.teams.map((team) => team.id),
       startDate,
     );
-    const { count } = await tx.teamSeasonMatch.createMany({
-      data: matches.map((match) => ({ ...match, seasonId, phase: 'POINTS', bo: 'BO3' })),
-    });
+    const draft = season.matches;
+    const existing = new Set(draft.map(pairKey));
+    if (existing.size !== draft.length || draft.some((m) => m.phase !== 'POINTS'))
+      throw badRequest('原赛程存在重复或非积分赛对阵，请先核对');
+    const missing = matches.filter((m) => !existing.has(pairKey(m)));
+    if (draft.length) {
+      // 新增对阵排在草稿之后，每天一场，避免新队同时参加多场。
+      const last = new Date(Math.max(...draft.map((m) => m.scheduledAt.getTime())));
+      const order = Math.max(...draft.map((m) => m.scheduleOrder));
+      missing.forEach((m, i) => {
+        m.scheduledAt = atTimeOfDay(last, i + 1, 20, 0);
+        m.dayOfWeek = weekdayInShanghai(m.scheduledAt);
+        m.scheduleOrder = order + i + 1;
+      });
+    }
+    const count = missing.length;
+    if (count)
+      await tx.teamSeasonMatch.createMany({
+        data: missing.map((match) => ({ ...match, seasonId, phase: 'POINTS', bo: 'BO3' })),
+      });
     await tx.teamSeason.update({ where: { id: seasonId }, data: { status: 'POINTS', startDate } });
-    return { msg: `已生成 ${count} 场 BO3 单循环赛程`, count };
+    return {
+      msg: draft.length
+        ? '已恢复原赛程，补排 ' + count + ' 场'
+        : '已生成 ' + count + ' 场 BO3 单循环赛程',
+      count,
+    };
   });
 }
 
@@ -464,7 +548,12 @@ export async function swapSeasonMatchSchedule(
     `;
     const matches = await tx.teamSeasonMatch.findMany({
       where: { seasonId },
-      orderBy: [{ scheduledAt: 'asc' }, { scheduleOrder: 'asc' }, { roundNo: 'asc' }, { id: 'asc' }],
+      orderBy: [
+        { scheduledAt: 'asc' },
+        { scheduleOrder: 'asc' },
+        { roundNo: 'asc' },
+        { id: 'asc' },
+      ],
       select: {
         id: true,
         scheduledAt: true,
@@ -605,15 +694,27 @@ async function requireDraftingSeason(seasonId: number, db: Prisma.TransactionCli
 }
 
 /** 紧急更换名单：报名中 / 已结束后不可调整，其余阶段（含开赛后）均允许改动成员。 */
-async function requireRosterEditableSeason(seasonId: number, db: Prisma.TransactionClient = prisma) {
+async function requireRosterEditableSeason(
+  seasonId: number,
+  db: Prisma.TransactionClient = prisma,
+) {
   const season = await db.teamSeason.findUnique({
     where: { id: seasonId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, scheduleMode: true },
   });
   if (!season) throw notFound('战队赛不存在');
-  if (season.status === 'SIGNUPS' || season.status === 'FINISHED') {
+  if (season.status === 'LOCKED' || season.status === 'SIGNUPS' || season.status === 'FINISHED') {
     throw badRequest('当前状态不能调整名单');
   }
+  if (
+    season.status === 'POINTS' &&
+    season.scheduleMode === 'ROUND_ROBIN' &&
+    !(await db.teamSeasonMatch.findFirst({
+      where: { seasonId, OR: [{ status: { not: 'CREATED' } }, { records: { some: {} } }] },
+      select: { id: true },
+    }))
+  )
+    throw badRequest('调整名单前请先解锁');
   return season;
 }
 
@@ -924,6 +1025,16 @@ export async function updateSeasonTeam(teamId: number, body: Record<string, unkn
   return { msg: '战队已更新' };
 }
 
+async function protectScheduledTeam(teamId: number, db: Prisma.TransactionClient = prisma) {
+  if (
+    await db.teamSeasonMatch.findFirst({
+      where: { OR: [{ teamOneId: teamId }, { teamTwoId: teamId }] },
+      select: { id: true },
+    })
+  )
+    throw badRequest('该战队已有赛程，不能解散。请先更换队长或调整成员');
+}
+
 export async function deleteSeasonTeam(teamId: number) {
   const team = await prisma.teamSeasonTeam.findUnique({
     where: { id: teamId },
@@ -932,6 +1043,7 @@ export async function deleteSeasonTeam(teamId: number) {
   if (!team) throw notFound('战队不存在');
   return withSeasonTeamLock(team.seasonId, async (tx) => {
     await requireDraftingSeason(team.seasonId, tx);
+    await protectScheduledTeam(teamId, tx);
     const deleted = await tx.teamSeasonTeam.deleteMany({ where: { id: teamId } });
     if (!deleted.count) throw notFound('战队不存在');
     return { msg: '战队已删除' };
@@ -1012,24 +1124,26 @@ export async function assignSeasonMember(seasonId: number, body: Record<string, 
 }
 
 export async function removeSeasonMember(seasonId: number, body: Record<string, unknown>) {
-  await requireRosterEditableSeason(seasonId);
-  const userId = Number(body.userId);
-  if (!Number.isInteger(userId) || userId < 1) throw badRequest('选手参数无效');
-  const member = await prisma.teamSeasonMember.findFirst({
-    where: { userId, team: { seasonId } },
+  return withSeasonTeamLock(seasonId, async (tx) => {
+    await requireRosterEditableSeason(seasonId, tx);
+    const userId = Number(body.userId);
+    if (!Number.isInteger(userId) || userId < 1) throw badRequest('选手参数无效');
+    const member = await tx.teamSeasonMember.findFirst({
+      where: { userId, team: { seasonId } },
+    });
+    if (!member) throw badRequest('该选手不在任何战队');
+    await Promise.all([
+      tx.teamSeasonMember.delete({ where: { id: member.id } }),
+      // 清理该选手在本赛季遗留的替补上场记录，避免出现「无名氏替换无名氏」。
+      tx.teamSeasonMatchSubstitution.deleteMany({
+        where: {
+          OR: [{ starterUserId: userId }, { substituteUserId: userId }],
+          match: { seasonId },
+        },
+      }),
+    ]);
+    return { msg: '已移出名单' };
   });
-  if (!member) throw badRequest('该选手不在任何战队');
-  await prisma.$transaction([
-    prisma.teamSeasonMember.delete({ where: { id: member.id } }),
-    // 清理该选手在本赛季遗留的替补上场记录，避免出现「无名氏替换无名氏」。
-    prisma.teamSeasonMatchSubstitution.deleteMany({
-      where: {
-        OR: [{ starterUserId: userId }, { substituteUserId: userId }],
-        match: { seasonId },
-      },
-    }),
-  ]);
-  return { msg: '已移出名单' };
 }
 
 export async function deleteSeason(seasonId: number) {
@@ -1038,6 +1152,8 @@ export async function deleteSeason(seasonId: number) {
     select: { id: true, status: true },
   });
   if (!season) throw notFound('战队赛不存在');
+  if (await prisma.teamSeasonMatch.count({ where: { seasonId } }))
+    throw badRequest('已有赛程，不能删除战队赛');
   // 积分赛 / 淘汰赛开始后战队赛正在打（或已打完），删除会连带清掉赛程与全部战绩，
   // 只能在报名中 / 待选人阶段删除。
   if (season.status !== 'SIGNUPS' && season.status !== 'DRAFTING') {
@@ -1693,6 +1809,11 @@ export async function finishSeasonMatch(
     },
   });
   if (!match) throw notFound('场次不存在');
+  if (
+    match.season.status === 'LOCKED' ||
+    (match.season.status === 'DRAFTING' && match.season.scheduleMode === 'ROUND_ROBIN')
+  )
+    throw badRequest('草稿赛程不能录入比分');
   const editingFinishedMatch = match.status === 'FINISHED';
   const roundRobinPodium =
     match.season.scheduleMode === 'ROUND_ROBIN' &&
@@ -2400,6 +2521,7 @@ export async function seasonSignup(request: NextRequest, id: string, action: 'si
   if (!user) return NextResponse.json({ error: '请先登录' }, { status: 401 });
 
   if (action === 'cancel') {
+    await requireDraftingSeason(seasonId, prisma);
     const membership = await prisma.teamSeasonMember.findFirst({
       where: { userId: user.id, team: { seasonId } },
       include: {
@@ -2411,6 +2533,7 @@ export async function seasonSignup(request: NextRequest, id: string, action: 'si
 
     // 队长取消报名 → 解散战队：级联移除队员与邀请，队员回到报名池等待再次邀请。
     if (membership?.role === 'CAPTAIN') {
+      await protectScheduledTeam(membership.teamId);
       await prisma.$transaction([
         prisma.teamSeasonTeam.delete({ where: { id: membership.teamId } }),
         prisma.teamSeasonSignup.deleteMany({ where: { seasonId, userId: user.id } }),
@@ -2522,47 +2645,51 @@ export async function cancelSeasonSignup(signupId: number, actorId: number) {
   if (!signup) throw notFound('报名记录不存在');
   if (signup.season.status !== 'DRAFTING') throw badRequest('名单已锁定，不能取消报名');
 
-  const membership = await prisma.teamSeasonMember.findFirst({
-    where: { userId: signup.userId, team: { seasonId: signup.seasonId } },
-    include: {
-      team: {
-        include: { members: { where: { role: 'CAPTAIN' }, select: { userId: true } } },
+  return withSeasonTeamLock(signup.seasonId, async (tx) => {
+    await requireDraftingSeason(signup.seasonId, tx);
+    const membership = await tx.teamSeasonMember.findFirst({
+      where: { userId: signup.userId, team: { seasonId: signup.seasonId } },
+      include: {
+        team: {
+          include: { members: { where: { role: 'CAPTAIN' }, select: { userId: true } } },
+        },
       },
-    },
-  });
+    });
 
-  if (membership?.role === 'CAPTAIN') {
-    await prisma.$transaction([
-      prisma.teamSeasonTeam.delete({ where: { id: membership.teamId } }),
-      prisma.teamSeasonSignup.delete({ where: { id: signup.id } }),
-    ]);
-    return { msg: '已取消该选手报名，其战队已解散' };
-  }
+    if (membership?.role === 'CAPTAIN') {
+      await protectScheduledTeam(membership.teamId, tx);
+      await Promise.all([
+        tx.teamSeasonTeam.delete({ where: { id: membership.teamId } }),
+        tx.teamSeasonSignup.delete({ where: { id: signup.id } }),
+      ]);
+      return { msg: '已取消该选手报名，其战队已解散' };
+    }
 
-  if (membership) {
-    const captainId = membership.team.members[0]?.userId ?? null;
-    await prisma.$transaction([
-      prisma.teamSeasonMember.delete({ where: { id: membership.id } }),
-      prisma.teamSeasonSignup.delete({ where: { id: signup.id } }),
-      ...(captainId
-        ? [
-            prisma.teamNotice.create({
-              data: {
-                userId: captainId,
-                seasonId: signup.seasonId,
-                teamId: membership.teamId,
-                type: 'MEMBER_LEFT',
-                refUserId: signup.userId,
-              },
-            }),
-          ]
-        : []),
-    ]);
+    if (membership) {
+      const captainId = membership.team.members[0]?.userId ?? null;
+      await Promise.all([
+        tx.teamSeasonMember.delete({ where: { id: membership.id } }),
+        tx.teamSeasonSignup.delete({ where: { id: signup.id } }),
+        ...(captainId
+          ? [
+              tx.teamNotice.create({
+                data: {
+                  userId: captainId,
+                  seasonId: signup.seasonId,
+                  teamId: membership.teamId,
+                  type: 'MEMBER_LEFT',
+                  refUserId: signup.userId,
+                },
+              }),
+            ]
+          : []),
+      ]);
+      return { msg: '已取消该选手报名' };
+    }
+
+    await tx.teamSeasonSignup.delete({ where: { id: signup.id } });
     return { msg: '已取消该选手报名' };
-  }
-
-  await prisma.teamSeasonSignup.delete({ where: { id: signup.id } });
-  return { msg: '已取消该选手报名' };
+  });
 }
 
 /**

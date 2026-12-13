@@ -46,7 +46,12 @@ export default function SeasonTeams({
   const [memberForm] = Form.useForm<MemberFields>();
   const seasonId = board.season.id;
   const drafting = core && board.season.status === 'DRAFTING';
-  const canEditMembers = core && !['SIGNUPS', 'FINISHED'].includes(board.season.status);
+  const beforeKickoff =
+    board.season.status === 'POINTS' &&
+    board.season.schedule_mode === 'ROUND_ROBIN' &&
+    board.matches.every((m) => m.status === 'CREATED' && !m.record_count);
+  const canEditMembers =
+    core && !beforeKickoff && !['SIGNUPS', 'LOCKED', 'FINISHED'].includes(board.season.status);
   const assigned = new Set(
     board.teams.flatMap((team) => team.members.map((member) => member.user_id)),
   );

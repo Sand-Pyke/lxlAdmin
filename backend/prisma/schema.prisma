@@ -34,6 +34,7 @@ enum SeasonScheduleMode {
 enum SeasonStatus {
   SIGNUPS
   DRAFTING
+  LOCKED
   POINTS
   SWISS
   PLAYOFFS

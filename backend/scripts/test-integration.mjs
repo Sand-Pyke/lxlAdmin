@@ -1342,6 +1342,10 @@ try {
       position: groupPositions[index % groupPositions.length],
     })),
   });
+  const setLock = (locked) => post('/api/admin/season/roster/lock', cookies.core, {seasonId:groupSeason.id,locked});
+  const generateGroup = () => post('/api/admin/season/schedule/generate', cookies.core, {seasonId:groupSeason.id});
+  await assert.rejects(generateGroup, /请先锁定名单/);
+  await setLock(true);
   const groupResult = await post('/api/admin/season/schedule/generate', cookies.core, {
     seasonId: groupSeason.id,
   });
@@ -1416,6 +1420,28 @@ try {
     [sameTeamMatch.id, earlierMatch.id],
   );
   console.log('PASS round-robin per-match kickoffs, schedule repair and swapping legacy slots');
+  await assert.rejects(()=>post('/api/admin/season/member/remove',cookies.core,{seasonId:groupSeason.id,userId:groupMembers[0].id}), /请先解锁/);
+  await setLock(false);
+  await assert.rejects(()=>post('/api/admin/season/team/delete',cookies.core,{teamId:groupTeams[0].id}), /已有赛程/);
+  assert.deepEqual(await readGroupMatches(), afterMove);
+  const extra = await post('/api/admin/season/team/create',cookies.core,{seasonId:groupSeason.id,name:'Extra team'});
+  for (const [index,position] of groupPositions.entries()) {
+    const user = await db.user.create({data:{username:'extra-'+index,passwordHash}});
+    await db.teamSeasonMember.create({data:{teamId:extra.id,userId:user.id,position,role:index?'STARTER':'CAPTAIN'}});
+  }
+  await setLock(true);
+  assert.equal((await generateGroup()).count,4);
+  const expanded = await readGroupMatches();
+  assert.equal(expanded.length,10);
+  assert.deepEqual(expanded.slice(0,6),afterMove);
+  assert.equal(new Set(expanded.map(m=>[m.team_one_id,m.team_two_id].sort().join('-'))).size,10);
+  await setLock(false);
+  await setLock(true);
+  assert.equal((await generateGroup()).count,0);
+  assert.deepEqual(await readGroupMatches(),expanded);
+  await db.teamSeasonMatch.update({where:{id:firstGroupMatch.id},data:{status:'FINISHED'}});
+  await assert.rejects(()=>setLock(false),/不能解锁/);
+  console.log('PASS roster lock, draft recovery and adding a fifth team');
   const csrf = await call('/api/admin/users/rank', {
     method: 'POST',
     cookie: cookies.core,

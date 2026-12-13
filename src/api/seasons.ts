@@ -73,6 +73,7 @@ export type SeasonMatch = {
   team_two: { id: number; name: string; abbr: string; logo: string } | null;
   score_one: number;
   score_two: number;
+  import_target?: boolean;
   record_count: number;
   records_confirmed: boolean;
   substitutions: {
@@ -103,7 +104,8 @@ export type SeasonBoard = {
 
 export const SEASON_STATUS_LABEL: Record<string, string> = {
   SIGNUPS: '报名中',
-  DRAFTING: '待选人',
+  DRAFTING: '报名组队中',
+  LOCKED: '名单已锁定',
   POINTS: '积分赛',
   SWISS: '瑞士轮',
   PLAYOFFS: '淘汰赛',

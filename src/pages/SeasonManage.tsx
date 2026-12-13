@@ -97,11 +97,26 @@ export default function SeasonManage() {
   const canSwapSchedule =
     isCoreAdmin &&
     (board?.matches ?? []).filter((match) => match.status !== 'FINISHED').length >= 2;
-  const canGenerateSchedule =
+  const drafting = board?.season.status === 'DRAFTING';
+  const locked = board?.season.status === 'LOCKED';
+  const hasDraft = roundRobin && (drafting || locked) && !!board?.matches.length;
+  const canToggleLock =
     isCoreAdmin &&
-    board?.season.status === 'DRAFTING' &&
     roundRobin &&
-    board.matches.length === 0;
+    (drafting ||
+      locked ||
+      (board?.season.status === 'POINTS' &&
+        board.matches.every(
+          (m) =>
+            m.phase === 'POINTS' &&
+            m.status === 'CREATED' &&
+            !m.import_target &&
+            !m.record_count &&
+            !m.records_confirmed &&
+            !m.score_one &&
+            !m.score_two,
+        )));
+  const canGenerateSchedule = isCoreAdmin && locked && roundRobin;
   const prizePool = prizePoolFromJson(board?.season.prize_pool_json ?? '');
   const prizePlaces = PRIZE_PLACES.filter((place) => (prizePool[place] ?? 0) > 0);
 
@@ -111,6 +126,7 @@ export default function SeasonManage() {
       post<{ msg?: string }>(payload.url, payload.body),
     onSuccess: (data, payload) => {
       void message.success(data.msg || payload.fallback);
+      void client.invalidateQueries({ queryKey: ['seasons'] });
       return invalidate();
     },
     onError: (error) => void message.error(error.message),
@@ -284,13 +300,44 @@ export default function SeasonManage() {
                 ) : null}
               </Space>
 
-              {canGenerateSchedule || (isCoreAdmin && board.matches.length > 0) ? (
+              {canToggleLock || (isCoreAdmin && board.matches.length > 0) ? (
                 <Space wrap>
                   <Typography.Text type="secondary">开赛与晋级</Typography.Text>
+                  {canToggleLock && (
+                    <Popconfirm
+                      title={drafting ? '锁定名单并截止报名？' : '解锁名单并重新开放报名？'}
+                      description={
+                        drafting
+                          ? '锁定后可以生成赛程。如需增补战队，可再次解锁。'
+                          : '已排的对阵、时间和顺序会保留为草稿。重新锁定后生成赛程，只补排缺少的对阵。'
+                      }
+                      okText="确认"
+                      cancelText="取消"
+                      onConfirm={() =>
+                        run.mutate({
+                          url: '/api/admin/season/roster/lock',
+                          body: { seasonId, locked: drafting },
+                          fallback: '名单状态已更新',
+                        })
+                      }
+                    >
+                      <Button
+                        size="small"
+                        type={drafting ? 'primary' : 'default'}
+                        loading={run.isPending}
+                      >
+                        {drafting ? '锁定名单' : '解锁名单'}
+                      </Button>
+                    </Popconfirm>
+                  )}
                   {canGenerateSchedule && (
                     <Popconfirm
                       title="生成 BO3 单循环赛程？"
-                      description="所有战队两两交手一次。生成后进入积分赛，可逐场修改开赛时间，同一天可安排多场 BO3。"
+                      description={
+                        hasDraft
+                          ? '保留草稿中的全部排期，缺少的对阵从最后一场的次日开始每天补排一场。确认后进入积分赛。'
+                          : '所有战队两两交手一次。生成后进入积分赛，可逐场修改开赛时间。'
+                      }
                       okText="生成"
                       cancelText="取消"
                       onConfirm={() =>
@@ -439,7 +486,7 @@ export default function SeasonManage() {
             items={[
               {
                 key: 'schedule',
-                label: `赛程和战果（${board.matches.length} 场）`,
+                label: `${hasDraft ? '赛程草稿' : '赛程和战果'}（${board.matches.length} 场）`,
                 children: (
                   <>
                     {isCoreAdmin && board.matches.some((m) => m.status !== 'FINISHED') ? (
