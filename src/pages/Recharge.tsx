@@ -11,6 +11,7 @@ import {
   InputNumber,
   Modal,
   Row,
+  Segmented,
   Select,
 } from 'antd';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -20,10 +21,14 @@ import type { RechargeBody, RechargeResult } from '../api/recharge';
 import { MAX_INT } from '../api/shop';
 import type { User, UsersResponse } from '../api/types';
 import { PageTitle, QueryError } from '../components/shared';
+import GiftForm from '../components/GiftForm';
 import '../styles/shop.css';
 
 type Draft = { user: User; body: RechargeBody };
 export default function Recharge() {
+  const [mode, setMode] = useState('冠军币充值');
+  const gifting = mode === '礼品赞助';
+  const [giftLocked, setGiftLocked] = useState(false);
   const [form] = Form.useForm<{ amount: number | null; note: string }>();
   const [search, setSearch] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -79,7 +84,7 @@ export default function Recharge() {
     },
   });
   const busy = mutation.isPending;
-  const locked = busy || uncertain !== null;
+  const locked = busy || uncertain !== null || giftLocked;
   const prepare = (values: { amount: number | null; note: string }) => {
     try {
       const body = rechargeBody(target?.id, values.amount, values.note);
@@ -95,7 +100,17 @@ export default function Recharge() {
     <>
       <PageTitle
         title="冠军币充值"
-        description="搜索并核对目标用户，为其充值冠军币。到账通知与流水由业务服务记录。"
+        description="为用户充值冠军币，或赠送商城礼品作为赛事奖励。用户会收到到账通知。"
+      />
+      <Segmented
+        options={['冠军币充值', '礼品赞助']}
+        value={mode}
+        disabled={locked || draft !== null}
+        style={{ marginBottom: 20 }}
+        onChange={(value) => {
+          setMode(value);
+          setReceipt(null);
+        }}
       />
       {uncertain && (
         <Alert
@@ -133,13 +148,13 @@ export default function Recharge() {
         />
       )}
       <Row gutter={[24, 24]}>
-        <Col xs={24} xl={15}>
-          <Card className="content-card" title="充值信息">
+        <Col xs={24} xl={gifting ? 24 : 15}>
+          <Card className="content-card" title={gifting ? '礼品赞助' : '充值信息'}>
             <div className="recharge-form">
               <label htmlFor="recharge-search">搜索用户</label>
               <Input
                 id="recharge-search"
-                aria-label="搜索充值用户"
+                aria-label={gifting ? '搜索获奖用户' : '搜索充值用户'}
                 value={search}
                 allowClear
                 disabled={locked || draft !== null}
@@ -152,7 +167,7 @@ export default function Recharge() {
               />
               <QueryError error={keyword ? users.error : null} retry={users.refetch} />
               <Select
-                aria-label="充值用户"
+                aria-label={gifting ? '获奖用户' : '充值用户'}
                 virtual={false}
                 placeholder={
                   keyword && !users.isFetching ? '请选择搜索到的用户' : '输入关键字搜索后选择用户'
@@ -191,87 +206,102 @@ export default function Recharge() {
               <p className="shop-help" style={{ marginBottom: 24 }}>
                 搜索最多返回 20 位匹配用户；当前登录账号遵循原接口规则，不在此列表中。
               </p>
-              <Form
-                form={form}
-                layout="vertical"
-                onFinish={prepare}
-                disabled={locked || draft !== null}
-                initialValues={{ note: '' }}
-                requiredMark={false}
-              >
-                <Form.Item
-                  name="amount"
-                  label="充值金额（冠军币）"
-                  rules={[
-                    { required: true, message: '请填写充值金额' },
-                    {
-                      validator: (_, value) =>
-                        value == null || (Number.isInteger(value) && value > 0 && value <= MAX_INT)
-                          ? Promise.resolve()
-                          : Promise.reject(new Error('充值金额必须是正整数')),
-                    },
-                  ]}
+              {gifting ? (
+                <GiftForm
+                  user={target}
+                  onLock={setGiftLocked}
+                  onClear={() => {
+                    setTarget(null);
+                    setSearch('');
+                    setKeyword('');
+                  }}
+                />
+              ) : (
+                <Form
+                  form={form}
+                  layout="vertical"
+                  onFinish={prepare}
+                  disabled={locked || draft !== null}
+                  initialValues={{ note: '' }}
+                  requiredMark={false}
                 >
-                  <InputNumber
-                    min={1}
-                    max={MAX_INT}
-                    style={{ width: '100%' }}
-                    placeholder="请输入正整数"
-                  />
-                </Form.Item>
-                <Form.Item name="note" label="充值备注">
-                  <Input.TextArea
-                    rows={3}
-                    maxLength={500}
-                    showCount
-                    placeholder="例如：活动奖励、赛事补偿（可选）"
-                  />
-                </Form.Item>
-                <Button
-                  type="primary"
-                  aria-label="核对充值信息"
-                  htmlType="submit"
-                  loading={busy}
-                  disabled={locked || !target || draft !== null}
-                >
-                  核对充值信息
-                </Button>
-              </Form>
+                  <Form.Item
+                    name="amount"
+                    label="充值金额（冠军币）"
+                    rules={[
+                      { required: true, message: '请填写充值金额' },
+                      {
+                        validator: (_, value) =>
+                          value == null ||
+                          (Number.isInteger(value) && value > 0 && value <= MAX_INT)
+                            ? Promise.resolve()
+                            : Promise.reject(new Error('充值金额必须是正整数')),
+                      },
+                    ]}
+                  >
+                    <InputNumber
+                      min={1}
+                      max={MAX_INT}
+                      style={{ width: '100%' }}
+                      placeholder="请输入正整数"
+                    />
+                  </Form.Item>
+                  <Form.Item name="note" label="充值备注">
+                    <Input.TextArea
+                      rows={3}
+                      maxLength={500}
+                      showCount
+                      placeholder="例如：活动奖励、赛事补偿（可选）"
+                    />
+                  </Form.Item>
+                  <Button
+                    type="primary"
+                    aria-label="核对充值信息"
+                    htmlType="submit"
+                    loading={busy}
+                    disabled={locked || !target || draft !== null}
+                  >
+                    核对充值信息
+                  </Button>
+                </Form>
+              )}
             </div>
           </Card>
         </Col>
-        <Col xs={24} xl={9}>
-          <Card className="content-card" title="本次操作结果">
-            {receipt ? (
-              <>
-                <Alert type="success" showIcon title="充值成功" style={{ marginBottom: 20 }} />
-                <Descriptions
-                  column={1}
-                  items={[
-                    {
-                      key: 'user',
-                      label: '用户',
-                      children: `${receipt.user.username}（UID ${receipt.result.user_id}）`,
-                    },
-                    {
-                      key: 'amount',
-                      label: '充值金额',
-                      children: `${receipt.result.amount} 冠军币`,
-                    },
-                    {
-                      key: 'balance',
-                      label: '到账后余额',
-                      children: `${receipt.result.balance} 冠军币`,
-                    },
-                    { key: 'note', label: '备注', children: receipt.result.note || '无' },
-                  ]}
-                />
-              </>
-            ) : (
-              <p className="muted">成功充值后，在这里显示到账金额和业务服务返回的余额。</p>
-            )}
-          </Card>
-        </Col>
+        {!gifting && (
+          <Col xs={24} xl={9}>
+            <Card className="content-card" title="本次操作结果">
+              {receipt ? (
+                <>
+                  <Alert type="success" showIcon title="充值成功" style={{ marginBottom: 20 }} />
+                  <Descriptions
+                    column={1}
+                    items={[
+                      {
+                        key: 'user',
+                        label: '用户',
+                        children: `${receipt.user.username}（UID ${receipt.result.user_id}）`,
+                      },
+                      {
+                        key: 'amount',
+                        label: '充值金额',
+                        children: `${receipt.result.amount} 冠军币`,
+                      },
+                      {
+                        key: 'balance',
+                        label: '到账后余额',
+                        children: `${receipt.result.balance} 冠军币`,
+                      },
+                      { key: 'note', label: '备注', children: receipt.result.note || '无' },
+                    ]}
+                  />
+                </>
+              ) : (
+                <p className="muted">成功充值后，在这里显示到账金额和业务服务返回的余额。</p>
+              )}
+            </Card>
+          </Col>
+        )}
       </Row>
       <Modal
         title="确认充值"

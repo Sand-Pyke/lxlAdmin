@@ -409,7 +409,34 @@ export async function listShopItems(userId?: number) {
 }
 
 export async function buyItem(userId: number, itemId: number, expectedPrice?: number) {
+  return issueShopItem(userId, itemId, { kind: 'purchase', expectedPrice });
+}
+
+export async function sponsorGift(userId: number, itemId: number, note: string) {
+  const result = await issueShopItem(userId, itemId, { kind: 'gift', note });
+  return {
+    user_id: userId,
+    item_id: itemId,
+    item: result.item,
+    order_id: result.order_id,
+    expires_at: result.expires_at,
+    note,
+  };
+}
+
+async function issueShopItem(
+  userId: number,
+  itemId: number,
+  action: { kind: 'purchase'; expectedPrice?: number } | { kind: 'gift'; note: string },
+) {
   return prisma.$transaction(async (tx) => {
+    if (action.kind === 'gift') {
+      const users = await tx.$queryRaw<{ id: number }[]>`
+        SELECT id FROM "User" WHERE id = ${userId} FOR UPDATE
+      `;
+      if (!users.length) throw notFound('用户不存在');
+      await tx.$queryRaw`SELECT id FROM "ShopItem" WHERE id = ${itemId} FOR UPDATE`;
+    }
     const item = await tx.shopItem.findUnique({ where: { id: itemId } });
     if (!item || !item.enabled || item.deleted) throw notFound('道具不存在或已下架');
     if (item.stock !== null && item.stock <= 0) throw badRequest('道具已售罄');
@@ -475,11 +502,11 @@ export async function buyItem(userId: number, itemId: number, expectedPrice?: nu
     if (item.effectType === 'DECORATION') {
       const group = item.groupCode || item.code;
       const ownedItems = await tx.userInventory.findMany({
-        where: { userId, status: 'UNUSED', item: { groupCode: group } },
+        where: { userId, status: 'UNUSED', item: { OR: [{ groupCode: group }, { id: item.id }] } },
         select: { expiresAt: true },
       });
       if (ownedItems.some(isActiveInventory))
-        throw badRequest('你已拥有该装扮（未过期），不能重复购买');
+        throw badRequest('该用户已拥有此装扮或同组装扮，请在到期后再试');
     }
 
     // 计算到期时间：永久道具 expiresAt = null。
@@ -492,13 +519,19 @@ export async function buyItem(userId: number, itemId: number, expectedPrice?: nu
       where: { userId },
       select: { rank: true },
     });
-    const paidPrice = shopPurchasePrice(item.price, profile?.rank);
-    if (expectedPrice !== undefined && expectedPrice !== paidPrice)
+    const paidPrice = action.kind === 'gift' ? 0 : shopPurchasePrice(item.price, profile?.rank);
+    if (
+      action.kind === 'purchase' &&
+      action.expectedPrice !== undefined &&
+      action.expectedPrice !== paidPrice
+    )
       throw badRequest(SHOP_PRICE_CHANGED_MESSAGE);
     const balance =
-      paidPrice > 0
-        ? await applyLedger(tx, userId, -paidPrice, 'SHOP_SPEND', 'SHOP', item.id, '')
-        : (await ensureWallet(tx, userId)).balance;
+      action.kind === 'gift'
+        ? ((await tx.pointWallet.findUnique({ where: { userId } }))?.balance ?? 0)
+        : paidPrice > 0
+          ? await applyLedger(tx, userId, -paidPrice, 'SHOP_SPEND', 'SHOP', item.id, '')
+          : (await ensureWallet(tx, userId)).balance;
     const order = await tx.shopOrder.create({
       data: { userId, itemId: item.id, price: paidPrice, originalPrice: item.price },
     });
@@ -511,25 +544,42 @@ export async function buyItem(userId: number, itemId: number, expectedPrice?: nu
         data: { userId, itemId: item.id, orderId: order.id, expiresAt },
       });
       // 头像框 / 称号购买后自动佩戴最新一款（之后可在「我的」里切换或取消佩戴）。
-      try {
-        const effect = JSON.parse(item.effectJson || '{}') as { type?: string; value?: string };
-        if (effect.type === 'avatar_frame' && effect.value) {
-          await tx.user.update({ where: { id: userId }, data: { avatarFrame: effect.value } });
-        } else if (effect.type === 'title' && effect.value) {
-          await tx.user.update({ where: { id: userId }, data: { title: effect.value } });
-        } else if (item.category === 'NAMEPLATE' && nameplateValue(item.effectJson)) {
-          await tx.user.update({
-            where: { id: userId },
-            data: { nameplateInventoryId: inventory.id },
-          });
+      if (action.kind === 'purchase') {
+        try {
+          const effect = JSON.parse(item.effectJson || '{}') as { type?: string; value?: string };
+          if (effect.type === 'avatar_frame' && effect.value) {
+            await tx.user.update({ where: { id: userId }, data: { avatarFrame: effect.value } });
+          } else if (effect.type === 'title' && effect.value) {
+            await tx.user.update({ where: { id: userId }, data: { title: effect.value } });
+          } else if (item.category === 'NAMEPLATE' && nameplateValue(item.effectJson)) {
+            await tx.user.update({
+              where: { id: userId },
+              data: { nameplateInventoryId: inventory.id },
+            });
+          }
+        } catch {
+          // 忽略脏数据
         }
-      } catch {
-        // 忽略脏数据
       }
     }
 
     if (item.stock !== null) {
-      await tx.shopItem.update({ where: { id: item.id }, data: { stock: { decrement: 1 } } });
+      const reserved = await tx.shopItem.updateMany({
+        where: { id: item.id, stock: { gt: 0 } },
+        data: { stock: { decrement: 1 } },
+      });
+      if (!reserved.count) throw badRequest('道具已售罄');
+    }
+    if (action.kind === 'gift') {
+      const duration = expiresAt ? `（有效期 ${item.durationDays} 天）` : '';
+      await tx.userNotification.create({
+        data: {
+          userId,
+          type: 'PRIZE_GRANT',
+          title: '赛事礼品到账',
+          content: `你获得了赛事奖励「${item.name}」${duration}，已发放到你的账户。${action.note ? `奖励说明：${action.note}` : ''}`,
+        },
+      });
     }
     return {
       order_id: order.id,

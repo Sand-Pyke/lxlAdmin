@@ -26,6 +26,30 @@ test.beforeEach(async ({ request }) => {
   await request.get('/api/__test/reset');
 });
 
+test('gift sponsorship confirms the recipient and sends the reward note once', async ({ page }) => {
+  const sent: unknown[] = [];
+  await page.route('**/api/admin/points/gift', async (route) => {
+    sent.push(route.request().postDataJSON());
+    await route.fulfill({
+      json: { user_id: 8, item_id: 3, item: '验收测试道具', order_id: 42, expires_at: null },
+    });
+  });
+  await login(page, '/recharge');
+  await chooseRechargeUser(page);
+  await page.getByText('礼品赞助', { exact: true }).click();
+  await page.getByRole('combobox', { name: '商城礼品' }).click();
+  await page.getByRole('option', { name: /验收测试道具/ }).click();
+  await page.getByLabel('奖励说明', { exact: true }).fill('冬季赛 MVP');
+  await page.getByRole('button', { name: '核对赠送信息' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('approved-player（UID 8）');
+  await expect(dialog).toContainText('冬季赛 MVP');
+  expect(sent).toHaveLength(0);
+  await dialog.getByRole('button', { name: '确认赠送' }).click();
+  await expect(page.getByText(/已收到「验收测试道具」，订单号 42/)).toBeVisible();
+  expect(sent).toEqual([{ userId: 8, itemId: 3, note: '冬季赛 MVP' }]);
+});
+
 test('an outer-effect avatar frame previews and saves as a shared image', async ({
   page,
   request,

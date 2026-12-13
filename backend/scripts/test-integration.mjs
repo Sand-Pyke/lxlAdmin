@@ -882,6 +882,40 @@ try {
     note: 'Isolated migration verification',
   });
   assert.equal(recharge.balance, 50);
+  const giftItem = await db.shopItem.create({
+    data: {
+      code: 'fixture_event_gift',
+      name: '赛事纪念称号',
+      category: 'TITLE',
+      price: 500,
+      durationDays: 7,
+      stock: 2,
+      effectJson: JSON.stringify({ type: 'title', value: '赛事纪念' }),
+    },
+  });
+  const giftPath = '/api/admin/points/gift';
+  const giftBody = { userId: target.id, itemId: giftItem.id, note: '冬季赛 MVP' };
+  const sendGift = (cookie) => call(giftPath, { method: 'POST', cookie, body: giftBody });
+  assert.equal((await sendGift(cookies.admin)).status, 403);
+  const gift = await post(giftPath, cookies.core, giftBody);
+  assert.equal(gift.user_id, target.id);
+  assert.equal(gift.item_id, giftItem.id);
+  const giftOrder = await db.shopOrder.findUniqueOrThrow({ where: { id: gift.order_id } });
+  assert.equal(giftOrder.price, 0);
+  assert.equal(giftOrder.originalPrice, 500);
+  const awarded = await db.userInventory.findFirstOrThrow({
+    where: { userId: target.id, itemId: giftItem.id, orderId: gift.order_id },
+  });
+  assert.equal(awarded.expiresAt.toISOString(), gift.expires_at);
+  assert.ok(Math.abs(awarded.expiresAt.getTime() - Date.now() - 7 * 86400000) < 60000);
+  assert.equal((await sendGift(cookies.core)).status, 400);
+  assert.equal((await db.shopItem.findUniqueOrThrow({ where: { id: giftItem.id } })).stock, 1);
+  assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: target.id } })).balance, 50);
+  const notices = await db.userNotification.findMany({
+    where: { userId: target.id, type: 'PRIZE_GRANT', title: '赛事礼品到账' },
+  });
+  assert.equal(notices.length, 1);
+  assert.match(notices[0].content, /赛事纪念称号.*冬季赛 MVP/);
   assert.equal(await db.pointTransaction.count({ where: { userId: target.id } }), 1);
   assert.equal(
     await db.userNotification.count({ where: { userId: target.id, type: 'POINT_RECHARGE' } }),
@@ -1197,7 +1231,10 @@ try {
     (await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance,
     60,
   );
-  assert.equal(await db.userNotification.count({ where: { type: 'PRIZE_GRANT' } }), 2);
+  assert.equal(
+    await db.userNotification.count({ where: { type: 'PRIZE_GRANT', id: { not: notices[0].id } } }),
+    2,
+  );
   const finalRecords = await db.matchGameRecord.findMany({ where: { matchId: final.id } });
   assert.equal(finalRecords.find((record) => record.teamId === finalOne.id)?.teamRank, 1);
   assert.equal(finalRecords.find((record) => record.teamId === finalTwo.id)?.teamRank, 2);
