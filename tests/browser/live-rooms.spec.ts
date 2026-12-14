@@ -13,6 +13,8 @@ test('core admins can search for a streamer, add a room and override its status'
   }[] = [];
   await page.route('**/api/admin/live-rooms**', async (route) => {
     const request = route.request();
+    if (new URL(request.url()).pathname.endsWith('/rewards'))
+      return route.fulfill({ json: { records: [], total: 0, people: 0, amount: 0, pageSize: 10 } });
     const search = new URL(request.url()).searchParams.get('search');
     if (search !== null)
       return route.fulfill({ json: { users: search === 'fixture' ? [streamer] : [] } });
@@ -46,4 +48,40 @@ test('core admins can search for a streamer, add a room and override its status'
   await row.getByRole('combobox').click();
   await page.getByRole('option', { name: '手动开播' }).click();
   await expect(row.getByText('直播中')).toBeVisible();
+});
+
+test('reward history shows paid amounts, Beijing time and filtered pages', async ({ page }) => {
+  test.setTimeout(90_000);
+  await page.route('**/api/admin/live-rooms', (route) => route.fulfill({ json: { rooms: [] } }));
+  await page.route('**/api/admin/live-rooms/rewards?*', async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const filtered = query.get('search') === '42';
+    const second = query.get('page') === '2';
+    const row = {
+      id: 123, userId: 42, username: 'streamer', name: '主播甲', amount: 150,
+      createdAt: '2026-12-14T16:15:21Z', source: 'SEASON', matchId: 18,
+      note: '直播奖励 · 冬季赛 · 第 2 轮',
+    };
+    await route.fulfill({ json: {
+      pageSize: 1, total: filtered ? 1 : 2, amount: filtered ? 150 : 350, people: filtered ? 1 : 2,
+      records: [second ? { ...row, id: 122, name: '主播乙', userId: 43, amount: 200 } : row],
+    } });
+  });
+  await page.goto('/live-rooms');
+  await page.getByLabel('管理员账号').fill('core');
+  await page.getByLabel('密码', { exact: true }).fill('fixture-only');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await expect(page.getByText('直播奖励记录', { exact: true })).toBeVisible();
+  await expect(page.getByText('350 冠军币')).toBeVisible();
+  const row = page.getByRole('row').filter({ hasText: '主播甲' });
+  await expect(row).toContainText('00:15:21');
+  await expect(row).toContainText('战队赛 #18');
+  await expect(row).toContainText('冬季赛 · 第 2 轮');
+  await expect(row).toContainText('+150');
+  await page.locator('.ant-pagination-item-2').click();
+  await expect(page.getByRole('row').filter({ hasText: '主播乙' })).toContainText('UID 43');
+  await page.getByLabel('搜索直播奖励').fill('42');
+  await page.getByLabel('搜索直播奖励').press('Enter');
+  await expect(page.getByText('150 冠军币')).toBeVisible();
+  await expect(row).toBeVisible();
 });

@@ -16,6 +16,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { request } from '../api/client';
 import { QueryError } from '../components/shared';
+import LiveRewardHistory from '../components/LiveRewardHistory';
 
 type Mode = 'AUTO' | 'LIVE' | 'OFFLINE';
 type Room = { id: number; userId: number; name: string; url: string; mode: Mode; live: boolean };
@@ -159,6 +160,7 @@ export default function LiveRooms() {
           ]}
         />
       </Card>
+      <LiveRewardHistory />
       <Modal
         title={editing ? '编辑直播链接' : '添加直播间'}
         open={open}

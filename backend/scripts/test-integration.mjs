@@ -1349,6 +1349,42 @@ try {
   assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance, 660);
   console.log('PASS season match participation rewards the substitute who played');
 
+  const historyPath = liveRoomsPath + '/rewards';
+  assert.equal((await call(historyPath)).status, 401);
+  assert.equal((await call(historyPath, { cookie: cookies.admin })).status, 403);
+  const readRewards = async (query = '') => {
+    const response = await call(historyPath + '?' + query, { cookie: cookies.core });
+    assert.equal(response.status, 200);
+    return response.json();
+  };
+  const history = await readRewards();
+  assert.deepEqual([history.total, history.people, history.amount], [3, 1, 600]);
+  assert.deepEqual(history.records.map((entry) => entry.source), ['SEASON', 'REGULAR', 'REGULAR']);
+  assert.equal(history.records[0].matchId, streamedSeries.id);
+  assert.equal(history.records[2].id, streamLedger[0].id);
+  assert.equal(history.records[2].createdAt, streamLedger[0].createdAt.toISOString());
+  assert.equal((await readRewards('source=REGULAR&search=Livestream')).amount, 400);
+  assert.equal((await readRewards('search=' + target.id)).total, 0);
+  assert.equal((await readRewards('search=' + actors.player.id)).total, 3);
+  assert.equal((await readRewards('page=2')).records.length, 0);
+  const streamDate = new Date(+streamLedger[0].createdAt + 8 * 3600000).toISOString().slice(0, 10);
+  assert.ok((await readRewards('start=' + streamDate + '&end=' + streamDate)).records.some(
+    (entry) => entry.id === streamLedger[0].id,
+  ));
+  assert.equal((await call(historyPath + '?start=2026-02-30', { cookie: cookies.core })).status, 400);
+  // 同一北京时间午夜前后的两笔历史流水，即使关联发奖信息缺失仍可查。
+  await db.pointTransaction.createMany({
+    data: ['2025-01-01T15:59:59.999Z', '2025-01-01T16:00:00.000Z'].map((time, index) => ({
+      userId: actors.player.id, type: 'STREAM_REWARD', amount: 100 + index,
+      balanceAfter: 0, createdAt: new Date(time), note: '历史直播奖励',
+    })),
+  });
+  const beforeMidnight = await readRewards('start=2025-01-01&end=2025-01-01');
+  const afterMidnight = await readRewards('start=2025-01-02&end=2025-01-02');
+  assert.deepEqual([beforeMidnight.amount, afterMidnight.amount], [100, 101]);
+  assert.equal(beforeMidnight.records[0].source, null);
+  console.log('PASS live reward history, access, filters and totals');
+
   const groupSeason = await db.teamSeason.create({
     data: {
       name: 'Flexible round-robin schedule',
