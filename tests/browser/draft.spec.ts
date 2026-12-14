@@ -19,6 +19,38 @@ test.beforeEach(async ({ request }) => {
   await request.get('/api/__test/reset');
 });
 
+test('pre-filled teams stay last by fee and do not take the next turn', async ({ page }) => {
+  await page.route('**/api/admin/pick/1?live=1', async (route) => {
+    const state = await (await route.fetch()).json();
+    state.board.teams = ['DK', 'T1', 'DRX', 'BLG'].map((name, i) => ({
+      id: i + 1,
+      name,
+      sort_order: i,
+      draft_order: i,
+      player_count: [5, 2, 5, 1][i],
+      used_fee: [28, 12, 10, 6][i],
+    }));
+    const sample = state.signs[0];
+    state.signs = state.board.teams.flatMap((team: { id: number; player_count: number }) =>
+      Array.from({ length: team.player_count }, (_, i) => ({
+        ...sample,
+        id: team.id * 10 + i,
+        team_id: team.id,
+        team_pos: ['TOP', 'JUG', 'MID', 'ADC', 'SUP'][i],
+        is_captain: i === 0,
+      })),
+    );
+    await route.fulfill({ json: state });
+  });
+  await login(page, '/draft/1');
+  const rows = page.locator('[data-team-group-id]');
+  await expect(rows.locator('strong').first()).toHaveText('T1');
+  await expect(rows.nth(1).locator('[data-team-id="4"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(rows.nth(2)).toContainText('DRX');
+  await expect(rows.nth(2)).toContainText('选人顺位 3');
+  await expect(rows.nth(3).locator('[data-team-id="1"]')).toBeDisabled();
+});
+
 test('draft opens while the music catalogue is still loading', async ({ page }) => {
   let finishMusic!: () => void;
   const musicGate = new Promise<void>((resolve) => {

@@ -594,11 +594,12 @@ export async function reorderDraftAfterCompletedRound(
   matchId: number,
   transaction?: Prisma.TransactionClient,
   draftTeamIds?: readonly number[],
+  pickedTeamId?: number,
 ): Promise<{ id: number; draftOrder: number }[] | null> {
   if (!transaction) {
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Match" WHERE "id" = ${matchId} FOR UPDATE`;
-      return reorderDraftAfterCompletedRound(matchId, tx, draftTeamIds);
+      return reorderDraftAfterCompletedRound(matchId, tx, draftTeamIds, pickedTeamId);
     });
   }
   const db = transaction;
@@ -611,9 +612,17 @@ export async function reorderDraftAfterCompletedRound(
     include: { _count: { select: { signups: { where: { isWaitlisted: false, matchId } } } } },
     orderBy: [{ draftOrder: 'asc' }, { id: 'asc' }],
   });
-  const completedRound = teams[0]?._count.signups;
-  // Only fetch full rosters when all participating teams have finished this round.
-  if (!completedRound || !teams.every((team) => team._count.signups === completedRound))
+  // 提前组满的队伍不参与轮次判断。最后一轮每补齐一队，不能让剩余队伍重新抽签。
+  const pending = teams.filter((team) => team._count.signups < POSITIONS.length);
+  const completedRound = pending[0]?._count.signups ?? POSITIONS.length;
+  if (
+    !teams.length ||
+    !completedRound ||
+    pending.some((team) => team._count.signups !== completedRound) ||
+    (completedRound === POSITIONS.length - 1 &&
+      pickedTeamId !== undefined &&
+      !pending.some((team) => team.id === pickedTeamId))
+  )
     return null;
   const [signs, match] = await Promise.all([
     db.matchSignup.findMany({
@@ -642,15 +651,17 @@ export async function reorderDraftAfterCompletedRound(
       const usedFee = teamMembers.reduce((sum, member) => sum + rankFee(signRank(member)), 0);
       const captain = teamMembers.find((member) => member.isCaptain) ?? teamMembers[0];
       const originalRank = signRank(captain);
+      const full = team._count.signups >= POSITIONS.length;
       const reduced =
-        firstRound && captain.feeCardInventoryId ? reducedDraftRank(originalRank) : null;
+        !full && firstRound && captain.feeCardInventoryId ? reducedDraftRank(originalRank) : null;
       return {
         team,
+        full,
         // 仅排序分数临时扣减，matchBudget / teamUsage / 分配预算校验仍用真实费用。
         draftFee: usedFee - (reduced ? rankFee(originalRank) - reduced.fee : 0),
       };
     }),
-  ).sort((a, b) => a.draftFee - b.draftFee);
+  ).sort((a, b) => Number(a.full) - Number(b.full) || a.draftFee - b.draftFee);
 
   const orders = nextOrder.map(({ team }, index) => ({ id: team.id, draftOrder: index + 1 }));
   const write = async (tx: Prisma.TransactionClient) => {
@@ -1038,7 +1049,7 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
 
   const orders =
     wasUnassigned || sign.teamId !== teamId
-      ? await reorderDraftAfterCompletedRound(sign.matchId, tx, input.draftTeamIds)
+      ? await reorderDraftAfterCompletedRound(sign.matchId, tx, input.draftTeamIds, teamId)
       : null;
   const draftPick =
     input.draftTeamIds &&

@@ -104,6 +104,18 @@ const POSITIONS = POSITION_OPTIONS.map((position) => ({
   label: positionText(position),
 }));
 const FLEX_POSITION = 'FLEX';
+
+function draftCompare(a: Team, b: Team) {
+  const fullA = a.player_count >= POSITIONS.length;
+  const fullB = b.player_count >= POSITIONS.length;
+  if (fullA !== fullB) return fullA ? 1 : -1;
+  if (fullA && a.used_fee !== b.used_fee) return a.used_fee - b.used_fee;
+  return a.draft_order - b.draft_order || a.id - b.id;
+}
+
+function nextDraftTeam(rows: Team[]) {
+  return [...rows].sort((a, b) => a.player_count - b.player_count || draftCompare(a, b))[0];
+}
 const WAITLIST_CATEGORY = 'WAITLIST';
 const PICK_CATEGORIES = [
   ...POSITIONS,
@@ -215,7 +227,7 @@ export function BigScreenDraft({
       initializedTeams.current = true;
       setSelectedTeams([...new Set(data.board.teams.map((team) => presetName(team.name)))]);
       if (data.board.teams.length > 0) {
-        setTargetTeamId(data.board.teams[0].id);
+        setTargetTeamId(nextDraftTeam(data.board.teams).id);
         if (data.board.teams.every((team) => team.player_count === 0))
           setPosition(data.board.match.captain_position || 'TOP');
         setStage('workspace');
@@ -457,9 +469,7 @@ export function BigScreenDraft({
   const showBattleOrder = allTeamsReady && battleOrderVisible;
   const battleTeams = [...allTeams].sort((a, b) => a.sort_order - b.sort_order || a.id - b.id);
   const visibleTeams = [...teams].sort(
-    (a, b) =>
-      (showBattleOrder ? a.sort_order - b.sort_order : a.draft_order - b.draft_order) ||
-      a.id - b.id,
+    showBattleOrder ? (a, b) => a.sort_order - b.sort_order || a.id - b.id : draftCompare,
   );
   const canReorderBattleTeams = showBattleOrder && teams.length === allTeams.length;
   const customTeams = board?.match.captain_position
@@ -485,7 +495,10 @@ export function BigScreenDraft({
       }),
     [candidates, position, rankFilter],
   );
-  const targetTeam = teams.find((team) => team.id === targetTeamId) ?? teams[0];
+  const targetTeam =
+    teams.find(
+      (team) => team.id === targetTeamId && (allTeamsReady || team.player_count < POSITIONS.length),
+    ) ?? nextDraftTeam(teams);
   const targetMembers = allSigns.filter((sign) => sign.team_id === targetTeam?.id);
   const availablePositionOptions = allTeamsReady
     ? PICK_CATEGORIES.filter(({ value }) => value !== WAITLIST_CATEGORY || hasWaitlistCandidates)
@@ -546,12 +559,7 @@ export function BigScreenDraft({
   }
 
   function focusNextTeam(teamRows: Team[]) {
-    const selectable = teamRows
-      .filter((team) => selectedTeamKeys.has(teamKey(team.name)))
-      .sort((a, b) => a.draft_order - b.draft_order || a.id - b.id);
-    if (!selectable.length) return;
-    const minimum = Math.min(...selectable.map((team) => team.player_count));
-    const next = selectable.find((team) => team.player_count === minimum);
+    const next = nextDraftTeam(teamRows.filter((team) => selectedTeamKeys.has(teamKey(team.name))));
     if (next) setTargetTeamId(next.id);
   }
 
@@ -619,9 +627,7 @@ export function BigScreenDraft({
         });
         teamRows = updated?.board.teams ?? teamRows;
       }
-      setTargetTeamId(
-        teamRows.find((team) => selectedTeamKeys.has(teamKey(team.name)))?.id ?? null,
-      );
+      focusNextTeam(teamRows);
       setBattleOrderVisible(false);
       setPosition(board.match.captain_position || 'TOP');
       dirtyRef.current = true;
@@ -1234,6 +1240,7 @@ function DraftTeams({
     const element = document.querySelector<HTMLElement>(`[data-team-group-id="${targetTeamId}"]`);
     element?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' });
   }, [targetTeamId]);
+  const pickOrder = [...allTeams].sort(draftCompare);
 
   return (
     <aside className="big-draft-roster">
@@ -1243,7 +1250,7 @@ function DraftTeams({
             ? '对战顺序（拖动队伍卡片可调整）'
             : showBattleOrder
               ? '对战顺序（需显示全部队伍后调整）'
-              : '选人顺序 · 每轮按费用重排，同费随机'}
+              : '选人顺序 · 每轮按费用重排，同费随机，满员队置后'}
         </span>
         {allTeamsReady ? (
           <Button size="small" onClick={onToggleOrder}>
@@ -1261,10 +1268,7 @@ function DraftTeams({
               (a.pos_order ?? a.id) - (b.pos_order ?? b.id) ||
               a.id - b.id,
           );
-          const pickIndex =
-            [...allTeams]
-              .sort((a, b) => a.draft_order - b.draft_order || a.id - b.id)
-              .findIndex((item) => item.id === team.id) + 1;
+          const pickIndex = pickOrder.findIndex((item) => item.id === team.id) + 1;
           const battleIndex = battleTeams.findIndex((item) => item.id === team.id);
           const opponent =
             battleTeams[battleIndex % 2 === 0 ? battleIndex + 1 : battleIndex - 1]?.name ?? '待定';
@@ -1303,6 +1307,7 @@ function DraftTeams({
                 data-team-id={team.id}
                 className={`big-draft-roster-team${isActive ? ' is-active' : ''}`}
                 aria-pressed={isActive}
+                disabled={!allTeamsReady && team.player_count >= POSITIONS.length}
                 onClick={() => onTargetTeam(team.id)}
               >
                 <span className="big-draft-roster-team-logo">
