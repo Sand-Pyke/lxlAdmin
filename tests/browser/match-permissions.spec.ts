@@ -27,6 +27,47 @@ const board = {
   fmvp: null,
 };
 
+test('preview rank split and merge before changing a regular match', async ({ page, request }) => {
+  test.setTimeout(100_000);
+  await request.get('/api/__test/reset');
+  await page.route('**/api/admin/teams/1', (route) => route.fulfill({ json: board }));
+  let applied = 0;
+  await page.route('**/api/admin/match/regroup/1', async (route) => {
+    const other = { id: 2, name: '钻石组', bo: 'BO3', minSignupRank: '', maxSignupRank: '钻石', _count: { signups: 6 } };
+    if (route.request().method() === 'GET') return route.fulfill({ json: { matches: [other] } });
+    const data = route.request().postDataJSON();
+    if (data.mode === 'split') expect(data.highRank).toBe('钻石+');
+    else expect(data.otherId).toBe(2);
+    if (data.token) {
+      expect(data.token).toBe('preview-merge');
+      applied++;
+      return route.fulfill({ json: { msg: '赛事已合并', newId: null } });
+    }
+    return route.fulfill({ json: { token: 'preview-' + data.mode, groups: [
+      { ...other, name: data.name, formal: 8, waitlisted: 2 },
+    ] } });
+  });
+  await page.goto('/matches/1');
+  await page.getByLabel('管理员账号').fill('core');
+  await page.getByLabel('密码', { exact: true }).fill('fixture-only');
+  await page.getByRole('button', { name: '登录', exact: true }).click();
+  await page.getByRole('button', { name: '编辑赛事', exact: true }).click();
+  await page.getByRole('button', { name: /按段位拆分/ }).click();
+  const dialog = page.getByRole('dialog', { name: '调整常规赛分组' });
+  await dialog.getByText('预览分组').click();
+  await expect(dialog.getByText(/正式 8 人 · 候补 2 人/)).toBeVisible();
+  await dialog.getByText('返回修改').click();
+  await dialog.getByText('两组合为一场').click();
+  await dialog.getByRole('combobox', { name: '并入赛事' }).click();
+  await page.getByRole('option', { name: /钻石组/ }).click();
+  await expect(dialog.getByText(/确认后移除/)).toBeVisible();
+  await dialog.getByText('预览分组').click();
+  expect(applied).toBe(0);
+  await dialog.getByText('确认合并', { exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(applied).toBe(1);
+});
+
 for (const role of ['core', 'reviewer', 'admin']) {
   test(`regular draft match deletion is visible to core and secondary admins: ${role}`, async ({
     page,

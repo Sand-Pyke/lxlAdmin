@@ -600,6 +600,111 @@ try {
       passwordHash,
     })),
   });
+  {
+    const groupMatch = await post('/api/admin/match/create', cookies.admin, {
+      name: 'Regroup',
+      bo: 'BO3',
+      captain_position: 'ADC',
+      min_signup_rank: '黄金',
+    });
+    const groupPath = '/api/admin/match/regroup/' + groupMatch.id;
+    const original = await db.matchSignup.createManyAndReturn({
+      data: balancedPlayers.slice(0, 6).map((player, i) => ({
+        matchId: groupMatch.id,
+        userId: player.id,
+        mainPosition: i === 1 ? 'ADC' : 'TOP',
+        rankAtSignup: i % 2 ? '钻石+' : '钻石',
+        isWaitlisted: i === 5,
+        captainTeamName: i === 1 ? 'Team A' : '',
+        captainTeamLogo: i === 1 ? '/test.svg' : '',
+        isCaptain: i === 1,
+        createdAt: new Date(1700000000000 + i * 1000),
+      })),
+    });
+    const groupCard = await db.shopItem.create({
+      data: {
+        code: 'group-test-card',
+        name: '降费卡测试',
+        price: 50,
+        effectType: 'FEE_REDUCTION_CARD',
+      },
+    });
+    const captainUser = balancedPlayers[1].id;
+    const groupInventory = await db.userInventory.create({
+      data: { itemId: groupCard.id, userId: captainUser, status: 'USED' },
+    });
+    await db.matchFeeCardUse.create({
+      data: { userId: captainUser, inventoryId: groupInventory.id, matchId: groupMatch.id },
+    });
+    await db.matchSignup.update({
+      where: { userId_matchId: { userId: captainUser, matchId: groupMatch.id } },
+      data: { feeCardInventoryId: groupInventory.id },
+    });
+    const split = { mode: 'split', highRank: '钻石+', name: 'Low', secondName: 'High' };
+    const planned = await post(groupPath, cookies.admin, split);
+    assert.deepEqual(
+      planned.groups.map((g) => [g.minSignupRank, g.maxSignupRank, g.formal]),
+      [
+        ['黄金', '钻石', 3],
+        ['钻石+', '', 3],
+      ],
+    );
+    assert.equal(await db.match.count({ where: { name: 'High' } }), 0);
+    await db.matchSignup.update({
+      where: { id: original[0].id },
+      data: { declaration: 'changed' },
+    });
+    const rejectedGroup = async (body, cookie = cookies.admin) =>
+      (await call(groupPath, { method: 'POST', cookie, body })).status;
+    assert.equal(await rejectedGroup({ ...split, token: planned.token }), 400);
+    const confirmed = await post(groupPath, cookies.admin, split);
+    const { newId } = await post(groupPath, cookies.admin, { ...split, token: confirmed.token });
+    assert.equal(await db.matchSignup.count({ where: { matchId: newId, isWaitlisted: false } }), 3);
+    assert.equal(await db.team.count({ where: { matchId: newId, name: 'Team A' } }), 1);
+    const cardMatch = async () =>
+      (
+        await db.matchFeeCardUse.findUniqueOrThrow({
+          where: { inventoryId: groupInventory.id },
+        })
+      ).matchId;
+    assert.equal(await cardMatch(), newId);
+    const merge = { mode: 'merge', otherId: newId, name: 'Combined' };
+    assert.equal(await rejectedGroup(merge), 403);
+    const duplicate = await db.matchSignup.create({
+      data: { userId: balancedPlayers[0].id, matchId: newId },
+    });
+    assert.equal(await rejectedGroup(merge, cookies.core), 400);
+    await db.matchSignup.delete({ where: { id: duplicate.id } });
+    const mergedPlan = await post(groupPath, cookies.core, merge);
+    assert.equal(mergedPlan.groups[0].waitlisted, 1);
+    await post(groupPath, cookies.core, { ...merge, token: mergedPlan.token });
+    assert.equal(await db.match.findUnique({ where: { id: newId } }), null);
+    const combined = await db.match.findUniqueOrThrow({ where: { id: groupMatch.id } });
+    assert.equal(await cardMatch(), combined.id);
+    assert.deepEqual(
+      [combined.minSignupRank, combined.maxSignupRank, combined.playerCount],
+      ['黄金', '', 6],
+    );
+    const afterMerge = await db.matchSignup.findMany({
+      where: { matchId: combined.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    assert.deepEqual(
+      afterMerge.map((s) => s.id),
+      original.sort((a, b) => a.createdAt - b.createdAt).map((s) => s.id),
+    );
+    assert.equal(afterMerge[5].isWaitlisted, true);
+    assert.equal(
+      (await db.team.findUniqueOrThrow({ where: { id: afterMerge[1].teamId } })).matchId,
+      combined.id,
+    );
+    await db.match.update({ where: { id: combined.id }, data: { status: 'LIVE' } });
+    assert.equal(await rejectedGroup(split), 400);
+    await db.match.delete({ where: { id: combined.id } });
+    console.log(
+      'PASS rank split, stale preview, permission checks, captain settings, merge and waitlist',
+    );
+  }
   const balancedSignups = await db.matchSignup.createManyAndReturn({
     data: balancedPlayers.map((player, index) => {
       const team = Math.floor(index / 5);

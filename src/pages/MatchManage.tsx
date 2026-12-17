@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import MatchRegroup from '../components/MatchRegroup';
 import {
   Alert,
   App,
@@ -91,6 +92,7 @@ export default function MatchManage() {
   const [liveOpen, setLiveOpen] = useState(false);
   const [liveValue, setLiveValue] = useState('');
   const [editOpen, setEditOpen] = useState(false);
+  const [regroupOpen, setRegroupOpen] = useState(false);
   const [passwordOpen, setPasswordOpen] = useState(false);
   const [signupPassword, setSignupPassword] = useState('');
   const [editForm] = Form.useForm<
@@ -557,6 +559,15 @@ export default function MatchManage() {
             onCancel={() => setEditOpen(false)}
             onOk={() => editForm.submit()}
           >
+            {board.match.status === 'CREATED' && (
+              <Button
+                style={{ marginBottom: 16 }}
+                disabled={run.isPending}
+                onClick={() => setRegroupOpen(true)}
+              >
+                {canDeleteMatch ? '按段位拆分 / 合并赛事' : '按段位拆分赛事'}
+              </Button>
+            )}
             <Form
               form={editForm}
               layout="vertical"
@@ -642,6 +653,17 @@ export default function MatchManage() {
             </Form>
           </Modal>
 
+          {regroupOpen && (
+            <MatchRegroup
+              key={matchId}
+              match={board.match}
+              canMerge={canDeleteMatch}
+              onClose={(saved) => {
+                setRegroupOpen(false);
+                if (saved) setEditOpen(false);
+              }}
+            />
+          )}
           <Modal
             title="报名密码"
             open={passwordOpen}
