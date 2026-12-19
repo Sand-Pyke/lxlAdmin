@@ -146,7 +146,7 @@ function firstSaturdayOfWeek(base: Date): Date {
 }
 
 /**
- * 赛制时间轴（基准日 = 第 1 周周六，即 startDate）：
+ * 旧赛制时间轴（基准日 = 第 1 周周六，即 startDate）：
  * 第 1 周：涅槃组单循环选拔（连续 5 天，每晚 20:00，每天一轮）；第 2 周：瑞士轮（周六 R1+R2、周日 R3）；
  * 第 3 周：淘汰赛（周六半决赛，周日季军赛+决赛）。
  */
@@ -159,6 +159,10 @@ const SEASON_SLOTS = {
 
 const slotTime = (slot: (typeof SEASON_SLOTS)[keyof typeof SEASON_SLOTS], base: Date) =>
   atTimeOfDay(firstSaturdayOfWeek(base), slot.dayOffset, slot.hour, slot.minute);
+
+function swissKickoff(startDate: Date, round: number) {
+  return atTimeOfDay(firstSaturdayOfWeek(startDate), round - 1, 19, 30);
+}
 
 function parseSeasonScheduleMode(value: unknown) {
   if (value === undefined) return undefined;
@@ -342,18 +346,24 @@ export async function setSeasonRosterLock(seasonId: number, locked: unknown) {
     const season = await tx.teamSeason.findUnique({ where: { id: seasonId } });
     if (!season) throw notFound('战队赛不存在');
     if (
-      season.scheduleMode !== 'ROUND_ROBIN' ||
-      (locked ? season.status !== 'DRAFTING' : !['LOCKED', 'POINTS'].includes(season.status))
+      !season.scheduleMode ||
+      (locked
+        ? season.status !== 'DRAFTING'
+        : !['LOCKED', season.scheduleMode === 'SWISS' ? 'SWISS' : 'POINTS'].includes(season.status))
     ) {
       throw badRequest('当前阶段不能执行此操作，请刷新后重试');
     }
+    const swiss = season.scheduleMode === 'SWISS';
+    if (swiss && locked && (await tx.teamSeasonTeam.count({ where: { seasonId } })) !== 8)
+      throw badRequest('登峰组瑞士轮需要恰好 8 支战队');
     if (
       !locked &&
       (await tx.teamSeasonMatch.findFirst({
         where: {
           seasonId,
           OR: [
-            { phase: { not: 'POINTS' } },
+            { phase: { not: swiss ? 'SWISS' : 'POINTS' } },
+            ...(swiss ? [{ roundNo: { not: 1 } }] : []),
             { status: { not: 'CREATED' } },
             { records: { some: {} } },
             { recordsConfirmed: true },
@@ -377,7 +387,7 @@ export async function setSeasonRosterLock(seasonId: number, locked: unknown) {
 const pairKey = ({ teamOneId: a, teamTwoId: b }: { teamOneId: number; teamTwoId: number }) =>
   a < b ? a + '-' + b : b + '-' + a;
 
-export async function generateRoundRobinSchedule(seasonId: number) {
+export async function generateSeasonSchedule(seasonId: number, swissOnly = false) {
   return withSeasonTeamLock(seasonId, async (tx) => {
     const season = await tx.teamSeason.findUnique({
       where: { id: seasonId },
@@ -388,6 +398,7 @@ export async function generateRoundRobinSchedule(seasonId: number) {
             teamTwoId: true,
             scheduledAt: true,
             scheduleOrder: true,
+            roundNo: true,
             phase: true,
           },
         },
@@ -401,8 +412,10 @@ export async function generateRoundRobinSchedule(seasonId: number) {
     });
     if (!season) throw notFound('战队赛不存在');
     if (season.status !== 'LOCKED') throw badRequest('请先锁定名单');
-    if (season.scheduleMode !== 'ROUND_ROBIN') throw badRequest('请先选择组内循环赛程模式');
-    if (season.teams.length < 4) throw badRequest('单循环至少需要四支战队');
+    const swiss = season.scheduleMode === 'SWISS';
+    if (!season.scheduleMode || (swissOnly && !swiss)) throw badRequest('赛程模式不匹配');
+    if (swiss && season.teams.length !== 8) throw badRequest('登峰组瑞士轮需要恰好 8 支战队');
+    if (!swiss && season.teams.length < 4) throw badRequest('单循环至少需要四支战队');
 
     for (const team of season.teams) {
       const active = team.members.filter((member) => member.role !== 'SUB');
@@ -421,6 +434,39 @@ export async function generateRoundRobinSchedule(seasonId: number) {
     }
 
     const startDate = season.startDate ?? firstSaturdayOfWeek(new Date());
+    if (swiss) {
+      const ids = season.teams.map((t) => t.id);
+      const draft = season.matches;
+      if (draft.length) {
+        const participants = new Set(swissParticipantIds(draft));
+        if (
+          draft.length !== 4 ||
+          draft.some((m) => m.phase !== 'SWISS' || m.roundNo !== 1) ||
+          !ids.every((id) => participants.has(id))
+        )
+          throw badRequest('首轮草稿与当前名单不一致，请核对赛程');
+      } else {
+        const pairs = await swissRoundPairing(seasonId, ids, 1, tx);
+        const scheduledAt = swissKickoff(startDate, 1);
+        await tx.teamSeasonMatch.createMany({
+          data: pairs.map((pair, scheduleOrder) => ({
+            ...pair,
+            seasonId,
+            phase: 'SWISS',
+            roundNo: 1,
+            scheduleOrder,
+            scheduledAt,
+            dayOfWeek: weekdayInShanghai(scheduledAt),
+          })),
+        });
+      }
+      await tx.teamSeasonTeam.updateMany({ where: { seasonId }, data: { division: 'APEX' } });
+      await tx.teamSeason.update({ where: { id: seasonId }, data: { status: 'SWISS', startDate } });
+      return {
+        msg: draft.length ? '已恢复瑞士轮首轮草稿' : '登峰组瑞士轮首轮 4 场 BO3 已生成',
+        count: draft.length ? 0 : 4,
+      };
+    }
     const matches = buildRoundRobinSchedule(
       season.teams.map((team) => team.id),
       startDate,
@@ -480,11 +526,13 @@ export async function realignSeasonSchedule(seasonId: number) {
       // 旧涅槃组按原有轮次校正。
       scheduledAt = atTimeOfDay(firstSaturday, match.roundNo - 1, 20, 0);
     } else if (match.phase === 'SWISS') {
-      // 瑞士轮：R1+R2 周六、R3 周日。
-      scheduledAt = slotTime(
-        match.roundNo <= 2 ? SEASON_SLOTS.week2Saturday : SEASON_SLOTS.week2Sunday,
-        firstSaturday,
-      );
+      scheduledAt =
+        season.scheduleMode === 'SWISS'
+          ? swissKickoff(firstSaturday, match.roundNo)
+          : slotTime(
+              match.roundNo <= 2 ? SEASON_SLOTS.week2Saturday : SEASON_SLOTS.week2Sunday,
+              firstSaturday,
+            );
     } else if (match.phase === 'PLAYOFF' && match.stage === 'NIRVANA_SEMIFINAL') {
       // 涅槃组四强：第 6 天晚上 20:00 两场 BO5 同时开。
       scheduledAt = atTimeOfDay(firstSaturday, 5, 20, 0);
@@ -686,7 +734,7 @@ function resolveSeasonJoinRole(
 async function requireDraftingSeason(seasonId: number, db: Prisma.TransactionClient) {
   const season = await db.teamSeason.findUnique({
     where: { id: seasonId },
-    select: { id: true, status: true },
+    select: { id: true, status: true, scheduleMode: true },
   });
   if (!season) throw notFound('战队赛不存在');
   if (season.status !== 'DRAFTING') throw badRequest('名单已锁定，不能再调整');
@@ -707,8 +755,8 @@ async function requireRosterEditableSeason(
     throw badRequest('当前状态不能调整名单');
   }
   if (
-    season.status === 'POINTS' &&
-    season.scheduleMode === 'ROUND_ROBIN' &&
+    ((season.status === 'POINTS' && season.scheduleMode === 'ROUND_ROBIN') ||
+      (season.status === 'SWISS' && season.scheduleMode === 'SWISS')) &&
     !(await db.teamSeasonMatch.findFirst({
       where: { seasonId, OR: [{ status: { not: 'CREATED' } }, { records: { some: {} } }] },
       select: { id: true },
@@ -839,7 +887,9 @@ export async function getSeasonBoard(seasonId: number) {
         main_position: signup.mainPosition,
       })),
     standings: await seasonStandings(seasonId),
-    swiss_standings: await swissStandings(seasonId),
+    swiss_standings: ['DRAFTING', 'LOCKED'].includes(season.status)
+      ? []
+      : await swissStandings(seasonId),
     matches: season.matches.map((match) => ({
       id: match.id,
       phase: match.phase,
@@ -987,8 +1037,10 @@ export async function createSeasonTeam(seasonId: number, body: Record<string, un
   const name = asText(body.name).slice(0, 40);
   if (!name) throw badRequest('队名不能为空');
   return withSeasonTeamLock(seasonId, async (tx) => {
-    await requireDraftingSeason(seasonId, tx);
+    const season = await requireDraftingSeason(seasonId, tx);
     const count = await tx.teamSeasonTeam.count({ where: { seasonId } });
+    if (count >= 8 && season.scheduleMode === 'SWISS')
+      throw badRequest('登峰组瑞士轮最多 8 支战队');
     if (count >= 16) throw badRequest('最多 16 支战队');
     const exists = await tx.teamSeasonTeam.findUnique({
       where: { seasonId_name: { seasonId, name } },
@@ -1259,7 +1311,7 @@ export async function swissStandings(
   const [teams, matches] = await Promise.all([
     db.teamSeasonTeam.findMany({ where: { seasonId } }),
     db.teamSeasonMatch.findMany({
-      where: { seasonId, phase: 'SWISS', status: 'FINISHED' },
+      where: { seasonId, phase: 'SWISS' },
     }),
   ]);
   const participantIds = new Set<number>();
@@ -1285,6 +1337,7 @@ export async function swissStandings(
     });
   }
   for (const match of matches) {
+    if (match.status !== 'FINISHED') continue;
     const one = stats.get(match.teamOneId);
     const two = stats.get(match.teamTwoId);
     if (!one || !two) continue;
@@ -1470,10 +1523,14 @@ async function swissRoundPairing(
   seasonId: number,
   teamIds: number[],
   round: number,
+  db: Prisma.TransactionClient = prisma,
 ): Promise<{ teamOneId: number; teamTwoId: number; bo: 'BO1' | 'BO3' }[]> {
-  const matches = await prisma.teamSeasonMatch.findMany({
-    where: { seasonId, phase: 'SWISS' },
-  });
+  const matches =
+    round === 1
+      ? []
+      : await db.teamSeasonMatch.findMany({
+          where: { seasonId, phase: 'SWISS' },
+        });
   const played = new Map<number, Set<number>>(teamIds.map((id) => [id, new Set<number>()]));
   for (const match of matches) {
     played.get(match.teamOneId)?.add(match.teamTwoId);
@@ -1489,9 +1546,9 @@ async function swissRoundPairing(
   }
 
   // 之后各轮：已晋级（3 胜）与已淘汰（3 负）的队伍不再配对。
-  const { active } = await swissProgress(seasonId);
+  const { active } = await swissProgress(seasonId, db);
   const record = new Map<number, number>();
-  for (const row of await swissStandings(seasonId)) record.set(row.team_id, row.wins);
+  for (const row of await swissStandings(seasonId, db)) record.set(row.team_id, row.wins);
   const groups = new Map<number, number[]>();
   for (const id of active) {
     const wins = record.get(id) ?? 0;
@@ -1571,41 +1628,70 @@ export async function startNirvanaPlayoffs(seasonId: number) {
   return { msg: '涅槃组四强对阵已生成', count: 2 };
 }
 
-/** 核心管理员：调整涅槃组四强两场半决赛的对阵配对（录入战果前可改）。 */
-export async function updateNirvanaSemifinalPairing(
+type SemifinalPair = { teamOneId: number; teamTwoId: number };
+
+function validateSemifinalPairs(pairs: SemifinalPair[], qualified: number[]) {
+  if (pairs.length !== 2) throw badRequest('请选择两场半决赛的对阵');
+  const ids = pairs.flatMap((pair) => [pair.teamOneId, pair.teamTwoId]);
+  if (new Set(ids).size !== 4) throw badRequest('四支战队不能重复');
+  if (ids.some((id) => !qualified.includes(id))) throw badRequest('所选战队与当前四强名单不一致');
+}
+
+export async function updateSemifinalPairing(
   seasonId: number,
-  pairs: { matchId: number; teamOneId: number; teamTwoId: number }[],
+  stage: 'SEMIFINAL' | 'NIRVANA_SEMIFINAL',
+  pairs: (SemifinalPair & { matchId: number })[],
 ) {
-  if (!Array.isArray(pairs) || pairs.length !== 2)
-    throw badRequest('参数无效：需要两场半决赛的配对');
-
-  const matches = await prisma.teamSeasonMatch.findMany({
-    where: { seasonId, phase: 'PLAYOFF', stage: 'NIRVANA_SEMIFINAL' },
-    orderBy: { scheduleOrder: 'asc' },
+  return withSeasonTeamLock(seasonId, async (tx) => {
+    const season = await tx.teamSeason.findUnique({ where: { id: seasonId } });
+    if (season?.status !== 'PLAYOFFS') throw badRequest('当前阶段不能调整四强对阵');
+    const matches = await tx.teamSeasonMatch.findMany({
+      where: { seasonId, phase: 'PLAYOFF', stage },
+      include: { _count: { select: { records: true, substitutions: true } } },
+    });
+    const ids = matches.map((m) => m.id);
+    if (
+      ids.length !== 2 ||
+      new Set(pairs.map((p) => p.matchId)).size !== 2 ||
+      pairs.some((p) => !ids.includes(p.matchId))
+    )
+      throw badRequest('请选择本届两场不同的半决赛');
+    validateSemifinalPairs(
+      pairs,
+      matches.flatMap((m) => [m.teamOneId, m.teamTwoId]),
+    );
+    if (
+      matches.some(
+        (m) =>
+          m.status !== 'CREATED' ||
+          m.scoreOne ||
+          m.scoreTwo ||
+          m.recordsConfirmed ||
+          m.importTarget ||
+          m._count.records,
+      )
+    )
+      throw badRequest('半决赛已开始或已有战绩，不能调整对阵');
+    if (matches.some((m) => m._count.substitutions)) throw badRequest('请先撤销半决赛的替补调整');
+    if (
+      await tx.matchMarket.findFirst({
+        where: { seasonMatchId: { in: ids }, status: { not: 'VOID' } },
+        select: { id: true },
+      })
+    )
+      throw badRequest('半决赛已关联竞猜盘口，不能调整对阵');
+    if (
+      await tx.teamSeasonMatch.findFirst({
+        where: { seasonId, stage: { in: ['FINAL', 'THIRD'] } },
+        select: { id: true },
+      })
+    )
+      throw badRequest('已生成决赛，不能调整四强对阵');
+    for (const { matchId, teamOneId, teamTwoId } of pairs) {
+      await tx.teamSeasonMatch.update({ where: { id: matchId }, data: { teamOneId, teamTwoId } });
+    }
+    return { msg: '四强对阵已调整' };
   });
-  if (matches.length !== 2) throw badRequest('涅槃组四强对阵尚未生成');
-  const matchIdSet = new Set(matches.map((match) => match.id));
-  if (!pairs.every((pair) => matchIdSet.has(pair.matchId)))
-    throw badRequest('配对中的场次不属于涅槃组四强');
-  if (matches.some((match) => match.status !== 'CREATED'))
-    throw badRequest('已录入战果或已结束的场次不能调整对阵，请先重置该场次');
-
-  const currentIds = matches.flatMap((match) => [match.teamOneId, match.teamTwoId]);
-  const nextIds = pairs.flatMap((pair) => [pair.teamOneId, pair.teamTwoId]);
-  if (new Set(nextIds).size !== 4) throw badRequest('四支战队不能重复');
-  const sorted = (ids: number[]) => [...ids].sort((a, b) => a - b);
-  if (JSON.stringify(sorted(currentIds)) !== JSON.stringify(sorted(nextIds)))
-    throw badRequest('所选战队与当前四强名单不一致');
-
-  await prisma.$transaction(
-    pairs.map((pair) =>
-      prisma.teamSeasonMatch.update({
-        where: { id: pair.matchId },
-        data: { teamOneId: pair.teamOneId, teamTwoId: pair.teamTwoId },
-      }),
-    ),
-  );
-  return { msg: '涅槃组四强对阵已调整' };
 }
 
 /** 第 2 周周六开启瑞士轮：登峰组全部 + 涅槃组四强胜者共 8 队，随机抽签打第 1 轮 BO3。 */
@@ -1615,7 +1701,10 @@ export async function startSwiss(seasonId: number) {
     include: { teams: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] } },
   });
   if (!season) throw notFound('战队赛不存在');
-  if (season.status !== 'PLAYOFFS') throw badRequest('当前状态不能开始瑞士轮');
+  if (season.scheduleMode === 'SWISS') return generateSeasonSchedule(seasonId, true);
+  // 仅兼容未设置赛制的旧赛事。
+  if (season.scheduleMode || season.status !== 'PLAYOFFS')
+    throw badRequest('当前状态不能开始瑞士轮');
 
   const nirvanaSemis = await prisma.teamSeasonMatch.findMany({
     where: { seasonId, phase: 'PLAYOFF', stage: 'NIRVANA_SEMIFINAL' },
@@ -1633,8 +1722,8 @@ export async function startSwiss(seasonId: number) {
     throw badRequest('瑞士轮需要 8 支战队（登峰组 6 队 + 涅槃组四强 2 名胜者）');
   }
 
-  // 清空旧瑞士轮（幂等重开），保留涅槃组四强记录供名次展示。
-  await prisma.teamSeasonMatch.deleteMany({ where: { seasonId, phase: 'SWISS' } });
+  if (await prisma.teamSeasonMatch.count({ where: { seasonId, phase: 'SWISS' } }))
+    throw badRequest('瑞士轮已生成');
   const participants = [...apex, ...nirvanaWinners];
   const pairing = await swissRoundPairing(seasonId, participants, 1);
   const firstDay = season.startDate ?? new Date();
@@ -1659,63 +1748,66 @@ export async function startSwiss(seasonId: number) {
 
 /** 推进瑞士轮下一轮：全部 BO3，赢 3 场晋级、输 3 场淘汰，直到产生 4 支晋级队伍。 */
 export async function advanceSwiss(seasonId: number) {
-  const season = await prisma.teamSeason.findUnique({ where: { id: seasonId } });
-  if (!season) throw notFound('战队赛不存在');
-  if (season.status !== 'SWISS') throw badRequest('当前状态不能推进瑞士轮');
-  const matches = await prisma.teamSeasonMatch.findMany({
-    where: { seasonId, phase: 'SWISS' },
-    orderBy: { roundNo: 'asc' },
-  });
-  if (!matches.length) throw badRequest('瑞士轮尚未开始');
-  const currentRound = Math.max(...matches.map((m) => m.roundNo));
-  if (matches.some((match) => match.roundNo === currentRound && match.status !== 'FINISHED')) {
-    throw badRequest('还有瑞士轮比赛未录入战果');
-  }
-
-  const { qualified, active } = await swissProgress(seasonId);
-  if (!active.length) {
-    if (qualified.length !== 4) {
-      throw new ApiError(409, '瑞士轮战绩异常，晋级队伍不足 4 支');
+  return withSeasonTeamLock(seasonId, async (tx) => {
+    const season = await tx.teamSeason.findUnique({ where: { id: seasonId } });
+    if (!season) throw notFound('战队赛不存在');
+    if (season.status !== 'SWISS') throw badRequest('当前状态不能推进瑞士轮');
+    const matches = await tx.teamSeasonMatch.findMany({
+      where: { seasonId, phase: 'SWISS' },
+      orderBy: { roundNo: 'asc' },
+    });
+    if (!matches.length) throw badRequest('瑞士轮尚未开始');
+    const currentRound = Math.max(...matches.map((m) => m.roundNo));
+    if (matches.some((match) => match.status !== 'FINISHED')) {
+      throw badRequest('还有瑞士轮比赛未录入战果');
     }
-    return { msg: '瑞士轮已打完，4 支晋级队伍已产生', round: currentRound, count: 0, done: true };
-  }
 
-  const nextRound = currentRound + 1;
-  const participants = swissParticipantIds(matches);
-  const pairing = await swissRoundPairing(seasonId, participants, nextRound);
-  if (pairing.length * 2 !== active.length) {
-    throw new ApiError(409, '瑞士轮配对异常，无法为全部待定队伍生成对阵');
-  }
-  const pairKey = (a: number, b: number) => `${Math.min(a, b)}-${Math.max(a, b)}`;
-  const playedPairs = new Set(matches.map((match) => pairKey(match.teamOneId, match.teamTwoId)));
-  const rematchCount = pairing.filter((pair) =>
-    playedPairs.has(pairKey(pair.teamOneId, pair.teamTwoId)),
-  ).length;
-  const firstDay = season.startDate ?? new Date();
-  const scheduledAt = slotTime(
-    nextRound <= 2 ? SEASON_SLOTS.week2Saturday : SEASON_SLOTS.week2Sunday,
-    firstDay,
-  );
-  await prisma.teamSeasonMatch.createMany({
-    data: pairing.map((pair, index) => ({
-      seasonId,
-      phase: 'SWISS' as const,
-      roundNo: nextRound,
-      scheduleOrder: index,
-      bo: pair.bo,
-      dayOfWeek: nextRound <= 2 ? 6 : 0,
-      scheduledAt,
-      teamOneId: pair.teamOneId,
-      teamTwoId: pair.teamTwoId,
-    })),
+    const { qualified, active } = await swissProgress(seasonId, tx);
+    if (!active.length) {
+      if (qualified.length !== 4) {
+        throw new ApiError(409, '瑞士轮战绩异常，晋级队伍不足 4 支');
+      }
+      return { msg: '瑞士轮已打完，4 支晋级队伍已产生', round: currentRound, count: 0, done: true };
+    }
+
+    const nextRound = currentRound + 1;
+    const participants = swissParticipantIds(matches);
+    const pairing = await swissRoundPairing(seasonId, participants, nextRound, tx);
+    if (pairing.length * 2 !== active.length) {
+      throw new ApiError(409, '瑞士轮配对异常，无法为全部待定队伍生成对阵');
+    }
+    const playedPairs = new Set(matches.map(pairKey));
+    const rematchCount = pairing.filter((pair) => playedPairs.has(pairKey(pair))).length;
+    const firstDay = season.startDate ?? new Date();
+    const lastKickoff = new Date(Math.max(...matches.map((m) => m.scheduledAt.getTime())));
+    const scheduledAt =
+      season.scheduleMode === 'SWISS'
+        ? atTimeOfDay(lastKickoff, 1, 19, 30)
+        : slotTime(
+            nextRound <= 2 ? SEASON_SLOTS.week2Saturday : SEASON_SLOTS.week2Sunday,
+            firstDay,
+          );
+    await tx.teamSeasonMatch.createMany({
+      data: pairing.map((pair, index) => ({
+        seasonId,
+        phase: 'SWISS' as const,
+        roundNo: nextRound,
+        scheduleOrder: index,
+        bo: pair.bo,
+        dayOfWeek: weekdayInShanghai(scheduledAt),
+        scheduledAt,
+        teamOneId: pair.teamOneId,
+        teamTwoId: pair.teamTwoId,
+      })),
+    });
+    return {
+      msg: `瑞士轮第 ${nextRound} 轮已生成（待定 ${active.length} 支 / 已晋级 ${qualified.length} 支${
+        rematchCount ? ` / 其中 ${rematchCount} 场为重复对阵` : ''
+      }）`,
+      round: nextRound,
+      count: pairing.length,
+    };
   });
-  return {
-    msg: `瑞士轮第 ${nextRound} 轮已生成（待定 ${active.length} 支 / 已晋级 ${qualified.length} 支${
-      rematchCount ? ` / 其中 ${rematchCount} 场为重复对阵` : ''
-    }）`,
-    round: nextRound,
-    count: pairing.length,
-  };
 }
 
 /**
@@ -1772,7 +1864,7 @@ async function finalRankOrder(
   return ranked;
 }
 
-async function completeRoundRobinPlayoffs(seasonId: number) {
+async function completeSeasonPodium(seasonId: number) {
   const champion = await withSeasonTeamLock(seasonId, async (tx) => {
     const podium = await tx.teamSeasonMatch.findMany({
       where: { seasonId, phase: 'PLAYOFF', stage: { in: ['FINAL', 'THIRD'] }, status: 'FINISHED' },
@@ -1811,13 +1903,12 @@ export async function finishSeasonMatch(
   if (!match) throw notFound('场次不存在');
   if (
     match.season.status === 'LOCKED' ||
-    (match.season.status === 'DRAFTING' && match.season.scheduleMode === 'ROUND_ROBIN')
+    (match.season.status === 'DRAFTING' && match.season.scheduleMode)
   )
     throw badRequest('草稿赛程不能录入比分');
   const editingFinishedMatch = match.status === 'FINISHED';
-  const roundRobinPodium =
-    match.season.scheduleMode === 'ROUND_ROBIN' &&
-    (match.stage === 'FINAL' || match.stage === 'THIRD');
+  const requiresBothPodiumMatches =
+    !!match.season.scheduleMode && (match.stage === 'FINAL' || match.stage === 'THIRD');
   if (editingFinishedMatch && !(actorId && (await isCoreAdminActor(actorId)))) {
     throw forbidden('本场已结束，只有核心管理员可以修改比分');
   }
@@ -1840,7 +1931,7 @@ export async function finishSeasonMatch(
       },
       { timeout: 30000 },
     );
-    if (roundRobinPodium) return completeRoundRobinPlayoffs(match.seasonId);
+    if (requiresBothPodiumMatches) return completeSeasonPodium(match.seasonId);
 
     if (match.phase === 'POINTS') {
       // 涅槃组选拔比分被修改：积分榜随之更新；若赛季已结束则重算最终名次。
@@ -1971,7 +2062,7 @@ export async function finishSeasonMatch(
     },
     { timeout: 30000 },
   );
-  if (roundRobinPodium) return completeRoundRobinPlayoffs(match.seasonId);
+  if (requiresBothPodiumMatches) return completeSeasonPodium(match.seasonId);
 
   if (match.phase === 'POINTS') {
     return { msg: '战果已录入', phase: 'POINTS' as const };
@@ -2079,8 +2170,8 @@ export async function resetSeasonMatch(matchId: number) {
   return { msg: '场次已重置到开赛前' };
 }
 
-/** 取已完成赛制的四支晋级队，按 1–4、2–3 生成 BO5 半决赛。 */
-export async function startPlayoffs(seasonId: number) {
+/** 仅允许在本届四支晋级队之间安排 BO5 半决赛。 */
+export async function startPlayoffs(seasonId: number, pairs?: SemifinalPair[]) {
   return withSeasonTeamLock(seasonId, async (tx) => {
     const season = await tx.teamSeason.findUnique({
       where: { id: seasonId },
@@ -2120,15 +2211,16 @@ export async function startPlayoffs(seasonId: number) {
     const scheduledAt = roundRobin
       ? playoffKickoff(startDate, season._count.teams)
       : slotTime(SEASON_SLOTS.week3Saturday, startDate);
-    const [first, second, third, fourth] = qualified;
+    const draw = pairs ?? [
+      { teamOneId: qualified[0], teamTwoId: qualified[3] },
+      { teamOneId: qualified[1], teamTwoId: qualified[2] },
+    ];
+    validateSemifinalPairs(draw, qualified);
     await tx.teamSeasonMatch.deleteMany({
       where: { seasonId, phase: 'PLAYOFF', stage: 'NIRVANA_SEMIFINAL' },
     });
     await tx.teamSeasonMatch.createMany({
-      data: [
-        [first, fourth],
-        [second, third],
-      ].map(([teamOneId, teamTwoId], index) => ({
+      data: draw.map(({ teamOneId, teamTwoId }, index) => ({
         seasonId,
         phase: 'PLAYOFF',
         stage: 'SEMIFINAL',

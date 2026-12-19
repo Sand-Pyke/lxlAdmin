@@ -120,7 +120,7 @@ export default function SeasonEditor({
           label="赛程模式"
           name="scheduleMode"
           rules={[{ required: !season }]}
-          extra="4 队或 6 队可选组内循环。现行瑞士轮流程需要 8 支队伍。"
+          extra="组内循环至少 4 队。登峰组瑞士轮由 8 队直接参赛，首轮随机抽签，3 胜晋级、3 负淘汰。"
         >
           <Radio.Group
             options={Object.entries(SEASON_SCHEDULE_MODE_LABEL).map(([value, label]) => ({

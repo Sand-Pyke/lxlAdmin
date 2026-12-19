@@ -1620,6 +1620,156 @@ try {
   await db.teamSeasonMatch.update({where:{id:firstGroupMatch.id},data:{status:'FINISHED'}});
   await assert.rejects(()=>setLock(false),/不能解锁/);
   console.log('PASS roster lock, draft recovery and adding a fifth team');
+  {
+    const swiss = await post('/api/admin/season/create', cookies.core, {
+      name: 'Standalone Swiss',
+      scheduleMode: 'SWISS',
+      startDate: '2026-12-19',
+    });
+    const swissPost = (path, body = {}) =>
+      post('/api/admin/season/' + path, cookies.core, { seasonId: swiss.id, ...body });
+    const swissBoard = async () =>
+      (await call('/api/admin/season/board/' + swiss.id, { cookie: cookies.core })).json();
+    const swissLock = (locked) => swissPost('roster/lock', { locked });
+    await assert.rejects(() => swissLock(true), /8 支战队/);
+    const swissTeams = [];
+    for (let i = 0; i < 8; i++) {
+      const team = await swissPost('team/create', { name: 'Swiss ' + i });
+      swissTeams.push(team.id);
+    }
+    await assert.rejects(() => swissPost('team/create', { name: 'Extra' }), /最多 8/);
+    await swissLock(true);
+    await assert.rejects(() => swissPost('swiss/start'), /队长/);
+    await swissLock(false);
+    const players = await db.user.createManyAndReturn({
+      data: Array.from({ length: 40 }, (_, i) => ({ username: 'swiss-' + i, passwordHash })),
+    });
+    await db.teamSeasonMember.createMany({
+      data: players.map(({ id }, i) => ({
+        userId: id,
+        teamId: swissTeams[Math.floor(i / 5)],
+        role: i % 5 === 0 ? 'CAPTAIN' : 'STARTER',
+        position: groupPositions[i % 5],
+      })),
+    });
+    await swissLock(true);
+    assert.equal((await swissPost('schedule/generate')).count, 4);
+    const firstRound = await swissBoard();
+    assert.equal(firstRound.season.status, 'SWISS');
+    assert.ok(firstRound.teams.every((t) => t.division === 'APEX'));
+    assert.equal(firstRound.swiss_standings.length, 8);
+    assert.equal(firstRound.matches[0].scheduled_at, '2026-12-19T11:30:00.000Z');
+    await changeKickoff(firstRound.matches[0].id, '2026-12-19 20:30');
+    const saved = (await swissBoard()).matches;
+    await swissLock(false);
+    await assert.rejects(
+      () =>
+        swissPost('match/finish', {
+          matchId: saved[0].id,
+          scoreOne: 2,
+          scoreTwo: 0,
+        }),
+      /草稿/,
+    );
+    await swissLock(true);
+    assert.equal((await swissPost('swiss/start')).count, 0);
+    assert.deepEqual((await swissBoard()).matches, saved);
+    await assert.rejects(() => swissPost('swiss/advance'), /未录入/);
+    const finish = (m) =>
+      swissPost('match/finish', {
+        matchId: m.id,
+        scoreOne: m.bo === 'BO3' ? 2 : 3,
+        scoreTwo: 0,
+      });
+    for (let round = 1; round <= 5; round++) {
+      const board = await swissBoard();
+      const active = board.swiss_standings.filter((t) => t.wins < 3 && t.losses < 3);
+      const games = board.matches.filter((m) => m.round_no === round);
+      assert.deepEqual(
+        games.flatMap((m) => [m.team_one_id, m.team_two_id]).sort(),
+        active.map((t) => t.team_id).sort(),
+      );
+      for (const m of games) {
+        assert.equal(m.phase, 'SWISS');
+        assert.equal(m.bo, 'BO3');
+        assert.equal(m.scheduled_at.slice(0, 10), '2026-12-' + (18 + round));
+        await finish(m);
+      }
+      if (round === 1) await assert.rejects(() => swissLock(false), /不能解锁/);
+      if (round < 5) await swissPost('swiss/advance');
+    }
+    const standings = (await swissBoard()).swiss_standings;
+    assert.equal(standings.filter((t) => t.wins === 3).length, 4);
+    assert.equal(standings.filter((t) => t.losses === 3).length, 4);
+    const [a, b, c, d] = standings.filter((t) => t.wins === 3).map((t) => t.team_id);
+    const eliminated = standings.find((t) => t.losses === 3).team_id;
+    const pairs = [
+      { teamOneId: a, teamTwoId: b },
+      { teamOneId: c, teamTwoId: d },
+    ];
+    await assert.rejects(
+      () =>
+        swissPost('playoffs', {
+          pairs: [pairs[0], { teamOneId: c, teamTwoId: eliminated }],
+        }),
+      /四强名单/,
+    );
+    await swissPost('playoffs', { pairs });
+    const readSemis = async () =>
+      (await swissBoard()).matches.filter((m) => m.stage === 'SEMIFINAL');
+    const semis = await readSemis();
+    assert.deepEqual(
+      semis.map((m) => [m.team_one_id, m.team_two_id]),
+      [
+        [a, b],
+        [c, d],
+      ],
+    );
+    const adjust = (pairs) => swissPost('playoffs', { action: 'adjust', pairs });
+    const updated = [
+      { matchId: semis[0].id, teamOneId: a, teamTwoId: c },
+      { matchId: semis[1].id, teamOneId: b, teamTwoId: d },
+    ];
+    await assert.rejects(() => adjust([updated[0], { ...updated[1], teamOneId: a }]), /不能重复/);
+    await assert.rejects(
+      () => adjust([updated[0], { ...updated[1], matchId: semis[0].id }]),
+      /不同的半决赛/,
+    );
+    await assert.rejects(
+      () => adjust([updated[0], { ...updated[1], teamOneId: eliminated }]),
+      /四强名单/,
+    );
+    await changeKickoff(semis[0].id, '2027-01-02 18:30');
+    const beforePairing = await readSemis();
+    await adjust(updated);
+    const afterPairing = await readSemis();
+    assert.deepEqual(
+      afterPairing.map((m) => [m.id, m.scheduled_at]),
+      beforePairing.map((m) => [m.id, m.scheduled_at]),
+    );
+    assert.deepEqual(
+      afterPairing.map((m) => [m.team_one_id, m.team_two_id]),
+      [
+        [a, c],
+        [b, d],
+      ],
+    );
+    await finish(afterPairing[0]);
+    await assert.rejects(() => adjust(updated), /已开始/);
+    await finish(afterPairing[1]);
+    await swissPost('final');
+    const podium = (await swissBoard()).matches;
+    const titleMatch = podium.find((m) => m.stage === 'FINAL');
+    assert.deepEqual(new Set([titleMatch.team_one_id, titleMatch.team_two_id]), new Set([a, b]));
+    await finish(titleMatch);
+    assert.equal((await swissBoard()).season.status, 'PLAYOFFS');
+    await finish(podium.find((m) => m.stage === 'THIRD'));
+    const ranked = await swissBoard();
+    assert.equal(ranked.season.status, 'FINISHED');
+    assert.deepEqual(ranked.teams.map((t) => t.final_rank).sort(), [1, 2, 3, 4, 5, 6, 7, 8]);
+    console.log('PASS standalone eight-team Swiss, saved draw, five rounds and playoffs');
+  }
+
   const csrf = await call('/api/admin/users/rank', {
     method: 'POST',
     cookie: cookies.core,

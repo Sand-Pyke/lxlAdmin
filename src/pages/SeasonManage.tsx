@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { Fragment, useMemo, useState } from 'react';
 import {
   Alert,
   App,
@@ -80,9 +80,9 @@ export default function SeasonManage() {
   const [dragMatchId, setDragMatchId] = useState<number | null>(null);
   const [dropMatchId, setDropMatchId] = useState<number | null>(null);
   const [selectedSwapId, setSelectedSwapId] = useState<number | null>(null);
-  const [pairOpen, setPairOpen] = useState(false);
+  const [pairMode, setPairMode] = useState<'create' | 'adjust' | 'nirvana' | null>(null);
   const [pairForm, setPairForm] = useState<
-    { matchId: number; teamOneId: number | null; teamTwoId: number | null }[]
+    { matchId?: number; teamOneId: number; teamTwoId: number }[]
   >([]);
   const [prizeOpen, setPrizeOpen] = useState(false);
   const [prizeForm, setPrizeForm] = useState<Record<number, number>>({});
@@ -99,16 +99,17 @@ export default function SeasonManage() {
     (board?.matches ?? []).filter((match) => match.status !== 'FINISHED').length >= 2;
   const drafting = board?.season.status === 'DRAFTING';
   const locked = board?.season.status === 'LOCKED';
-  const hasDraft = roundRobin && (drafting || locked) && !!board?.matches.length;
+  const swissMode = board?.season.schedule_mode === 'SWISS';
+  const hasDraft = (roundRobin || swissMode) && (drafting || locked) && !!board?.matches.length;
   const canToggleLock =
     isCoreAdmin &&
-    roundRobin &&
+    (roundRobin || swissMode) &&
     (drafting ||
       locked ||
-      (board?.season.status === 'POINTS' &&
+      (board?.season.status === (swissMode ? 'SWISS' : 'POINTS') &&
         board.matches.every(
           (m) =>
-            m.phase === 'POINTS' &&
+            (swissMode ? m.phase === 'SWISS' && m.round_no === 1 : m.phase === 'POINTS') &&
             m.status === 'CREATED' &&
             !m.import_target &&
             !m.record_count &&
@@ -116,7 +117,7 @@ export default function SeasonManage() {
             !m.score_one &&
             !m.score_two,
         )));
-  const canGenerateSchedule = isCoreAdmin && locked && roundRobin;
+  const canGenerateSchedule = isCoreAdmin && locked && (roundRobin || swissMode);
   const prizePool = prizePoolFromJson(board?.season.prize_pool_json ?? '');
   const prizePlaces = PRIZE_PLACES.filter((place) => (prizePool[place] ?? 0) > 0);
 
@@ -139,6 +140,7 @@ export default function SeasonManage() {
   const legacyPointsReady =
     pointsDone &&
     !roundRobin &&
+    !swissMode &&
     (board?.teams ?? []).filter((team) => team.division === 'NIRVANA').length >= 4;
   const swissMatches = useMemo(
     () => (board?.matches ?? []).filter((match) => match.phase === 'SWISS'),
@@ -179,9 +181,22 @@ export default function SeasonManage() {
     (match) => !roundRobin || match.phase !== 'POINTS',
   );
 
-  const nirvanaPairTeams = (board?.teams ?? []).filter((team) =>
-    nirvanaSemifinals.some((m) => m.team_one_id === team.id || m.team_two_id === team.id),
+  const pairTeams = (board?.teams ?? []).filter((team) =>
+    pairForm.some((p) => p.teamOneId === team.id || p.teamTwoId === team.id),
   );
+  const canAdjustSemis =
+    board?.season.status === 'PLAYOFFS' &&
+    !hasFinal &&
+    semifinals.length === 2 &&
+    semifinals.every(
+      (m) =>
+        m.status === 'CREATED' &&
+        !m.score_one &&
+        !m.score_two &&
+        !m.import_target &&
+        !m.records_confirmed &&
+        !m.record_count,
+    );
 
   function openScore(match: SeasonMatch) {
     setScoreMatchId(match.id);
@@ -212,15 +227,40 @@ export default function SeasonManage() {
       swapMatches(selectedSwapId, matchId);
     }
   }
-  function openNirvanaPairing() {
-    setPairForm(
-      nirvanaSemifinals.map((match) => ({
-        matchId: match.id,
-        teamOneId: match.team_one_id,
-        teamTwoId: match.team_two_id,
-      })),
+  function openPairing(mode: 'create' | 'adjust' | 'nirvana') {
+    if (mode === 'create') {
+      const participants = new Set(pointsMatches.flatMap((m) => [m.team_one_id, m.team_two_id]));
+      const ids = roundRobin
+        ? (board?.standings ?? [])
+            .filter((row) => participants.has(row.team_id))
+            .slice(0, 4)
+            .map((row) => row.team_id)
+        : swissStandingsRows
+            .filter((row) => row.wins >= 3)
+            .sort((a, b) => a.losses - b.losses || b.diff - a.diff || a.team_id - b.team_id)
+            .map((row) => row.team_id);
+      if (ids.length !== 4) return void message.error('请先确认四支晋级战队');
+      setPairForm([
+        { teamOneId: ids[0], teamTwoId: ids[3] },
+        { teamOneId: ids[1], teamTwoId: ids[2] },
+      ]);
+    } else {
+      setPairForm(
+        (mode === 'nirvana' ? nirvanaSemifinals : semifinals).map((m) => ({
+          matchId: m.id,
+          teamOneId: m.team_one_id,
+          teamTwoId: m.team_two_id,
+        })),
+      );
+    }
+    setPairMode(mode);
+  }
+
+  function swapPairTeam(from: number, to: number) {
+    const swap = (id: number) => (id === from ? to : id === to ? from : id);
+    setPairForm((prev) =>
+      prev.map((p) => ({ ...p, teamOneId: swap(p.teamOneId), teamTwoId: swap(p.teamTwoId) })),
     );
-    setPairOpen(true);
   }
   function openPrize() {
     setPrizeForm(Object.fromEntries(PRIZE_PLACES.map((place) => [place, prizePool[place] ?? 0])));
@@ -303,13 +343,22 @@ export default function SeasonManage() {
               {canToggleLock || (isCoreAdmin && board.matches.length > 0) ? (
                 <Space wrap>
                   <Typography.Text type="secondary">开赛与晋级</Typography.Text>
+                  {swissMode && (drafting || locked) && (
+                    <Typography.Text type="secondary">
+                      登峰组 {board.teams.length}/8 队 · 首轮随机抽签
+                    </Typography.Text>
+                  )}
                   {canToggleLock && (
                     <Popconfirm
                       title={drafting ? '锁定名单并截止报名？' : '解锁名单并重新开放报名？'}
                       description={
-                        drafting
-                          ? '锁定后可以生成赛程。如需增补战队，可再次解锁。'
-                          : '已排的对阵、时间和顺序会保留为草稿。重新锁定后生成赛程，只补排缺少的对阵。'
+                        swissMode
+                          ? drafting
+                            ? '锁定后截止报名，可生成瑞士轮首轮对阵。'
+                            : '重新开放报名，保留已有首轮对阵和排期。'
+                          : drafting
+                            ? '锁定后可以生成赛程。如需增补战队，可再次解锁。'
+                            : '已排的对阵、时间和顺序会保留为草稿。重新锁定后生成赛程，只补排缺少的对阵。'
                       }
                       okText="确认"
                       cancelText="取消"
@@ -324,6 +373,7 @@ export default function SeasonManage() {
                       <Button
                         size="small"
                         type={drafting ? 'primary' : 'default'}
+                        disabled={swissMode && drafting && board.teams.length !== 8}
                         loading={run.isPending}
                       >
                         {drafting ? '锁定名单' : '解锁名单'}
@@ -332,11 +382,21 @@ export default function SeasonManage() {
                   )}
                   {canGenerateSchedule && (
                     <Popconfirm
-                      title="生成 BO3 单循环赛程？"
+                      title={
+                        swissMode
+                          ? hasDraft
+                            ? '恢复瑞士轮首轮赛程？'
+                            : '抽签生成瑞士轮首轮？'
+                          : '生成 BO3 单循环赛程？'
+                      }
                       description={
-                        hasDraft
-                          ? '保留草稿中的全部排期，缺少的对阵从最后一场的次日开始每天补排一场。确认后进入积分赛。'
-                          : '所有战队两两交手一次。生成后进入积分赛，可逐场修改开赛时间。'
+                        swissMode
+                          ? hasDraft
+                            ? '沿用已保存的对阵和时间，不重新抽签。'
+                            : '8 队随机配对，共 4 场 BO3。起始周六 19:30 开赛，每轮打完后可生成下一轮，默认安排在次日 19:30。'
+                          : hasDraft
+                            ? '保留草稿中的全部排期，缺少的对阵从最后一场的次日开始每天补排一场。确认后进入积分赛。'
+                            : '所有战队两两交手一次。生成后进入积分赛，可逐场修改开赛时间。'
                       }
                       okText="生成"
                       cancelText="取消"
@@ -345,7 +405,7 @@ export default function SeasonManage() {
                           .mutateAsync({
                             url: '/api/admin/season/schedule/generate',
                             body: { seasonId },
-                            fallback: '单循环赛程已生成',
+                            fallback: '赛程已生成',
                           })
                           .catch(() => undefined)
                       }
@@ -354,9 +414,13 @@ export default function SeasonManage() {
                         type="primary"
                         size="small"
                         loading={run.isPending}
-                        disabled={board.teams.length < 4}
+                        disabled={swissMode ? board.teams.length !== 8 : board.teams.length < 4}
                       >
-                        生成赛程
+                        {swissMode
+                          ? hasDraft
+                            ? '恢复首轮赛程'
+                            : '生成瑞士轮首轮赛程'
+                          : '生成赛程'}
                       </Button>
                     </Popconfirm>
                   )}
@@ -399,7 +463,8 @@ export default function SeasonManage() {
                       生成涅槃组四强（BO5）
                     </Button>
                   ) : null}
-                  {board.season.status === 'PLAYOFFS' &&
+                  {!swissMode &&
+                  board.season.status === 'PLAYOFFS' &&
                   nirvanaSemifinalsDone &&
                   !swissMatches.length ? (
                     <Button
@@ -439,17 +504,20 @@ export default function SeasonManage() {
                       size="small"
                       type="primary"
                       loading={run.isPending}
-                      onClick={() =>
-                        run.mutate({
-                          url: `/api/admin/season/playoffs`,
-                          body: { seasonId },
-                          fallback: '已进入淘汰赛',
-                        })
-                      }
+                      onClick={() => openPairing('create')}
                     >
-                      生成 BO5 半决赛
+                      安排 BO5 半决赛
                     </Button>
                   ) : null}
+                  {canAdjustSemis && (
+                    <Button
+                      size="small"
+                      icon={<SwapOutlined />}
+                      onClick={() => openPairing('adjust')}
+                    >
+                      调整四强对阵
+                    </Button>
+                  )}
                   {board.season.status === 'PLAYOFFS' && semifinals.length > 0 && !hasFinal ? (
                     <Button
                       size="small"
@@ -521,7 +589,7 @@ export default function SeasonManage() {
                             size="small"
                             icon={<SwapOutlined />}
                             style={{ marginInlineStart: 10 }}
-                            onClick={openNirvanaPairing}
+                            onClick={() => openPairing('nirvana')}
                           >
                             调整四强对阵
                           </Button>
@@ -829,12 +897,18 @@ export default function SeasonManage() {
           </Modal>
 
           <Modal
-            title="调整涅槃组四强对阵"
-            open={pairOpen}
-            okText="保存对阵"
+            title={
+              pairMode === 'nirvana'
+                ? '调整涅槃组四强对阵'
+                : pairMode === 'create'
+                  ? '安排 BO5 半决赛'
+                  : '调整四强对阵'
+            }
+            open={pairMode !== null}
+            okText={pairMode === 'create' ? '生成半决赛' : '保存对阵'}
             cancelText="取消"
             confirmLoading={run.isPending}
-            onCancel={() => setPairOpen(false)}
+            onCancel={() => setPairMode(null)}
             onOk={() => {
               const flat = pairForm.flatMap((pair) => [pair.teamOneId, pair.teamTwoId]);
               if (flat.some((teamId) => teamId === null)) {
@@ -847,48 +921,50 @@ export default function SeasonManage() {
               }
               run.mutate(
                 {
-                  url: `/api/admin/season/nirvana-pairing`,
-                  body: { seasonId, pairs: pairForm },
+                  url:
+                    pairMode === 'nirvana'
+                      ? '/api/admin/season/nirvana-pairing'
+                      : '/api/admin/season/playoffs',
+                  body: { seasonId, action: pairMode, pairs: pairForm },
                   fallback: '对阵已调整',
                 },
-                { onSuccess: () => setPairOpen(false) },
+                { onSuccess: () => setPairMode(null) },
               );
             }}
           >
             <Space orientation="vertical" size={12} style={{ width: '100%' }}>
-              {pairForm.map((pair, index) => (
-                <div key={pair.matchId} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                  <Select
-                    style={{ flex: 1 }}
-                    placeholder="战队一"
-                    value={pair.teamOneId ?? undefined}
-                    options={nirvanaPairTeams.map((team) => ({
-                      value: team.id,
-                      label: `${team.name}${team.abbr ? `（${team.abbr}）` : ''}`,
-                    }))}
-                    onChange={(teamOneId) =>
-                      setPairForm((prev) =>
-                        prev.map((item, i) => (i === index ? { ...item, teamOneId } : item)),
-                      )
-                    }
-                  />
-                  <span>vs</span>
-                  <Select
-                    style={{ flex: 1 }}
-                    placeholder="战队二"
-                    value={pair.teamTwoId ?? undefined}
-                    options={nirvanaPairTeams.map((team) => ({
-                      value: team.id,
-                      label: `${team.name}${team.abbr ? `（${team.abbr}）` : ''}`,
-                    }))}
-                    onChange={(teamTwoId) =>
-                      setPairForm((prev) =>
-                        prev.map((item, i) => (i === index ? { ...item, teamTwoId } : item)),
-                      )
-                    }
-                  />
-                </div>
-              ))}
+              <Typography.Text type="secondary">
+                选择其他战队会自动交换双方位置，确保每队只出场一次。
+                {pairMode === 'adjust' ? '保存后保留原场次和开赛时间。' : ''}
+              </Typography.Text>
+              {pairForm.map((pair, index) => {
+                const match = semifinals.find((m) => m.id === pair.matchId);
+                return (
+                  <div key={pair.matchId ?? index}>
+                    <Typography.Text strong>
+                      半决赛 {index + 1}
+                      {match ? ' · ' + dateText(match.scheduled_at) : ''}
+                    </Typography.Text>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 6 }}>
+                      {[pair.teamOneId, pair.teamTwoId].map((id, side) => (
+                        <Fragment key={side}>
+                          {side === 1 && <span>VS</span>}
+                          <Select
+                            aria-label={'半决赛 ' + (index + 1) + ' 战队 ' + (side + 1)}
+                            style={{ flex: 1, minWidth: 0 }}
+                            value={id}
+                            options={pairTeams.map((team) => ({
+                              value: team.id,
+                              label: team.name + (team.abbr ? '（' + team.abbr + '）' : ''),
+                            }))}
+                            onChange={(to) => swapPairTeam(id, to)}
+                          />
+                        </Fragment>
+                      ))}
+                    </div>
+                  </div>
+                );
+              })}
             </Space>
           </Modal>
 

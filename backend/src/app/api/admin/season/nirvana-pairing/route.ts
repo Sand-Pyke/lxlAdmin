@@ -1,5 +1,5 @@
 import { coreAdminRoute, requiredId } from '@/server/api';
-import { updateNirvanaSemifinalPairing } from '@/server/season';
+import { updateSemifinalPairing } from '@/server/season';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,5 +14,5 @@ export const POST = coreAdminRoute(async ({ body }) => {
         }),
       )
     : [];
-  return updateNirvanaSemifinalPairing(seasonId, pairs);
+  return updateSemifinalPairing(seasonId, 'NIRVANA_SEMIFINAL', pairs);
 });

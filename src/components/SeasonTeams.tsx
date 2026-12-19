@@ -47,8 +47,8 @@ export default function SeasonTeams({
   const seasonId = board.season.id;
   const drafting = core && board.season.status === 'DRAFTING';
   const beforeKickoff =
-    board.season.status === 'POINTS' &&
-    board.season.schedule_mode === 'ROUND_ROBIN' &&
+    ((board.season.status === 'POINTS' && board.season.schedule_mode === 'ROUND_ROBIN') ||
+      (board.season.status === 'SWISS' && board.season.schedule_mode === 'SWISS')) &&
     board.matches.every((m) => m.status === 'CREATED' && !m.record_count);
   const canEditMembers =
     core && !beforeKickoff && !['SIGNUPS', 'LOCKED', 'FINISHED'].includes(board.season.status);
