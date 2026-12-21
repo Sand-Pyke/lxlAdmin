@@ -16,7 +16,6 @@ export default function Music() {
     queryFn: ({ signal }) =>
       request<{ tracks: Track[]; pendingMigration?: boolean }>(path, { signal }),
   });
-  const disabled = !music.data || music.data.pendingMigration || change.isPending;
   const change = useMutation({
     mutationFn: (item: File | number) => {
       if (typeof item === 'number') return request(path + '?id=' + item, { method: 'DELETE' });
@@ -30,6 +29,7 @@ export default function Music() {
     },
     onError: (error) => void message.error(error.message),
   });
+  const disabled = !music.data || music.data.pendingMigration || change.isPending;
   return (
     <Space orientation="vertical" size={16} style={{ width: '100%' }}>
       <Typography.Title level={2} style={{ margin: 0 }}>
