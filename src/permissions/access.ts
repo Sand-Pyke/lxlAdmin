@@ -37,6 +37,7 @@ export const MENU_PERMISSIONS: Record<string, Permission> = {
   '/recharge': 'points.recharge',
   '/sponsors': 'sponsors.manage',
   '/videos': 'videos.manage',
+  '/music': 'music.manage',
   '/live-rooms': 'streams.manage',
   '/community': 'community.moderate',
 };

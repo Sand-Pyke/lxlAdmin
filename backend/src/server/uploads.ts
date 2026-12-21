@@ -50,7 +50,7 @@ export function imageContentType(nameOrExt: string) {
 }
 
 /** 上传文件本地落盘目录；容器里通过 UPLOAD_DIR 指向挂载出来的数据目录。 */
-export function uploadDir(kind: UploadKind) {
+export function uploadDir(kind: UploadKind | 'home-music') {
   return path.join(uploadRoot(), kind);
 }
 
@@ -90,7 +90,7 @@ export function ossClient() {
 }
 
 /** OSS 对象 Key：可选 OSS_PREFIX 前缀 + `<kind>/<文件名>`。 */
-export function ossKey(kind: UploadKind, name: string) {
+export function ossKey(kind: UploadKind | 'home-music', name: string) {
   const prefix = process.env.OSS_PREFIX?.replace(/^\/+|\/+$/g, '') ?? '';
   return prefix ? `${prefix}/${kind}/${name}` : `${kind}/${name}`;
 }
@@ -126,7 +126,7 @@ export function invalidateUploadedImage(kind: ImageKind, name: string) {
  * 写入一个存储对象（图片/视频通用）：配置了 OSS 就直传，否则落本地磁盘。
  */
 export async function putStoredObject(
-  kind: UploadKind,
+  kind: UploadKind | 'home-music',
   name: string,
   buffer: Buffer,
   contentType: string,
@@ -193,7 +193,7 @@ export async function putStoredObjectFromFile(
 }
 
 /** 删除一个存储对象：OSS 或本地磁盘，失败静默（清理场景不阻塞主流程）。 */
-export async function deleteStoredObject(kind: UploadKind, name: string) {
+export async function deleteStoredObject(kind: UploadKind | 'home-music', name: string) {
   objectChecks.delete(ossKey(kind, name));
   const client = ossClient();
   if (client) {

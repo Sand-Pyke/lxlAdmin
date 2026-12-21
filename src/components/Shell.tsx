@@ -15,6 +15,7 @@ import {
   TrophyOutlined,
   UserOutlined,
   VideoCameraOutlined,
+  CustomerServiceOutlined,
   PlayCircleOutlined,
   CommentOutlined,
 } from '@ant-design/icons';
@@ -36,6 +37,7 @@ const items = [
   { key: '/recharge', icon: <WalletOutlined />, label: '冠军币充值' },
   { key: '/sponsors', icon: <GoldOutlined />, label: '赞助管理' },
   { key: '/videos', icon: <VideoCameraOutlined />, label: '视频管理' },
+  { key: '/music', icon: <CustomerServiceOutlined />, label: '音乐管理' },
   { key: '/live-rooms', icon: <PlayCircleOutlined />, label: '直播管理' },
   { key: '/community', icon: <CommentOutlined />, label: '社区管理' },
 ];

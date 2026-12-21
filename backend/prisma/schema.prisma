@@ -1,3 +1,10 @@
+model HomeMusic {
+  id       Int    @id @default(autoincrement())
+  title    String
+  filename String @unique
+  bundled  Boolean @default(false)
+}
+
 generator client {
   provider       = "prisma-client-js"
   previewFeatures = ["relationJoins"]
