@@ -206,6 +206,25 @@ try {
       assert.equal(permissions.username, username);
     }
   }
+  const moderationPath = '/api/admin/community/rules';
+  for (const cookie of [cookies.admin, cookies.reviewer]) {
+    assert.equal((await call(moderationPath,{cookie})).status,403);
+    assert.equal((await call(moderationPath+'?logs=1',{cookie})).status,403);
+    assert.equal((await call(moderationPath,{cookie, method:'POST', body:{op:'test',text:'正常'}})).status,403);
+  }
+  const rule = {op:'save',category:'其他',action:'BLOCK',phrases:'示例词'};
+  await post(moderationPath,cookies.core,{...rule,phrases:'示例词\n示例詞\n样本词'});
+  const rules=await (await call(moderationPath,{cookie:cookies.core})).json();
+  assert.equal(rules.total,2);
+  const ruleId=rules.items.find(item=>item.phrase===rule.phrases).id;
+  const preview=async()=> (await post(moderationPath,cookies.core,{op:'test',text:'示 例.詞'})).result.action;
+  assert.equal(await preview(),'BLOCK');
+  await post(moderationPath,cookies.core,{...rule,id:ruleId,action:'MASK'});
+  assert.equal(await preview(),'MASK');
+  await post(moderationPath,cookies.core,{op:'delete',id:ruleId});
+  assert.equal(await preview(),'PASS');
+  assert.equal((await (await call(moderationPath+'?logs=1',{cookie:cookies.core})).json()).total,0);
+  console.log('PASS core-only moderation rule import, preview, edit, delete and event logs');
   console.log('PASS administrator login, independent secure cookies and permission snapshots');
   assert.equal(
     (await call('/api/admin/team/move', {

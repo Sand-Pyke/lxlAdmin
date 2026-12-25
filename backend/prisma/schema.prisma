@@ -1109,3 +1109,28 @@ model Sponsor {
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 }
+
+// 关键词按归一化后的文本去重。ALLOW 仅豁免命中的片段。
+model ForumRule {
+  id         Int      @id @default(autoincrement())
+  phrase     String   @db.VarChar(80)
+  normalized String   @unique
+  category   String
+  action     String
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  @@index([action, category])
+}
+
+model ForumReviewLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int
+  scope     String
+  category  String
+  action    String
+  rule      String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([userId, createdAt])
+}

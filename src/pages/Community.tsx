@@ -1,3 +1,4 @@
+import ForumRules from './ForumRules';
 import { useState } from 'react';
 import { App, Button, Card, Popconfirm, Space, Table, Input, Image, Tag, Checkbox } from 'antd';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -128,6 +129,7 @@ export default function Community() {
       <Card className="content-card table-card">
         <div className="table-toolbar">
           <Space wrap>
+            <ForumRules />
             <Input.Search
               allowClear
               placeholder="搜索帖子和回复"
