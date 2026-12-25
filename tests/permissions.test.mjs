@@ -74,3 +74,11 @@ test('user action payloads match existing POST endpoints and validate destructiv
   assert.throws(() => userActionRequest('role', target, { role: 'OWNER' }), /有效角色/);
   assert.throws(() => userActionRequest('ban', target, { days: 0 }), /处罚天数/);
 });
+
+test('community moderation is exclusive to core administrators even with stale grants', () => {
+  const permission = 'community.moderate';
+  for (const is_secondary_admin of [false, true]) {
+    assert.equal(can({ ...actor, is_secondary_admin, permissions: [permission] }, permission), false);
+  }
+  assert.equal(can({ ...actor, is_core_admin: true }, permission), true);
+});

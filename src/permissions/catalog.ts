@@ -62,7 +62,6 @@ const BASE: AdminCapability[] = [
   'signups.view',
   'seasons.view',
   'videos.manage',
-  'community.moderate',
   'signups.position',
 ];
 export function adminRole(

@@ -145,8 +145,8 @@ export default function Application() {
                 <Route path="seasons" element={<Seasons />} />
                 <Route path="seasons/:id" element={<SeasonManage />} />
                 <Route path="videos" element={<Videos />} />
-                <Route path="community" element={<Community />} />
                 <Route element={<PermissionGate core />}>
+                  <Route path="community" element={<Community />} />
                   <Route path="shop" element={<Shop />} />
                   <Route path="markets" element={<Markets />} />
                   <Route path="music" element={<Music />} />

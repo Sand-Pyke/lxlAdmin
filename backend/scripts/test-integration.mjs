@@ -860,11 +860,24 @@ try {
   const videos = await call('/api/admin/videos?pageSize=1', { cookie: cookies.admin });
   assert.equal(videos.status, 200);
   assert.equal((await videos.json()).videos[0].id, video.id);
-  const posts = await call('/api/admin/community?pageSize=1', { cookie: cookies.admin });
+  const moderation = { id: comment.id, action: 'pinned', enabled: true };
+  for (const cookie of [cookies.admin, cookies.reviewer]) {
+    assert.equal((await call('/api/admin/community', { cookie })).status, 403);
+    assert.equal(
+      (await call('/api/admin/community', { cookie, method: 'POST', body: moderation })).status,
+      403,
+    );
+    assert.equal(
+      (await call(`/api/admin/community/${comment.id}`, { cookie, method: 'DELETE' })).status,
+      403,
+    );
+  }
+  await post('/api/admin/community', cookies.core, moderation);
+  const posts = await call('/api/admin/community?pageSize=1', { cookie: cookies.core });
   assert.equal(posts.status, 200);
   assert.equal((await posts.json()).posts[0].id, comment.id);
   assert.equal(
-    (await call(`/api/admin/community/${comment.id}`, { cookie: cookies.admin, method: 'DELETE' }))
+    (await call(`/api/admin/community/${comment.id}`, { cookie: cookies.core, method: 'DELETE' }))
       .status,
     200,
   );
