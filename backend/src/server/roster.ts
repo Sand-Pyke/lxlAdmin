@@ -595,7 +595,7 @@ export async function reorderDraftAfterCompletedRound(
   transaction?: Prisma.TransactionClient,
   draftTeamIds?: readonly number[],
   pickedTeamId?: number,
-): Promise<{ id: number; draftOrder: number }[] | null> {
+): Promise<{ id: number; draftOrder: number; sortOrder?: number }[] | null> {
   if (!transaction) {
     return prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "Match" WHERE "id" = ${matchId} FOR UPDATE`;
@@ -603,15 +603,18 @@ export async function reorderDraftAfterCompletedRound(
     });
   }
   const db = transaction;
-  const teams = await db.team.findMany({
+  const activeTeams = await db.team.findMany({
     relationLoadStrategy: 'join',
-    where: {
-      ...activeMatchTeamWhere(matchId),
-      ...(draftTeamIds ? { id: { in: [...draftTeamIds] } } : {}),
-    },
+    where: activeMatchTeamWhere(matchId),
     include: { _count: { select: { signups: { where: { isWaitlisted: false, matchId } } } } },
     orderBy: [{ draftOrder: 'asc' }, { id: 'asc' }],
   });
+  // 局部选人只影响选人顺位，全场满员时统一生成对阵。
+  const allFull = activeTeams.every((team) => team._count.signups >= POSITIONS.length);
+  const teams =
+    draftTeamIds && !allFull
+      ? activeTeams.filter((team) => draftTeamIds.includes(team.id))
+      : activeTeams;
   // 提前组满的队伍不参与轮次判断。最后一轮每补齐一队，不能让剩余队伍重新抽签。
   const pending = teams.filter((team) => team._count.signups < POSITIONS.length);
   const completedRound = pending[0]?._count.signups ?? POSITIONS.length;
@@ -663,10 +666,14 @@ export async function reorderDraftAfterCompletedRound(
     }),
   ).sort((a, b) => Number(a.full) - Number(b.full) || a.draftFee - b.draftFee);
 
-  const orders = nextOrder.map(({ team }, index) => ({ id: team.id, draftOrder: index + 1 }));
+  const orders = nextOrder.map(({ team }, index) => ({
+    id: team.id,
+    draftOrder: index + 1,
+    ...(allFull && match.status === 'CREATED' ? { sortOrder: index + 1 } : {}),
+  }));
   const write = async (tx: Prisma.TransactionClient) => {
     await Promise.all(
-      orders.map(({ id, draftOrder }) => tx.team.update({ where: { id }, data: { draftOrder } })),
+      orders.map(({ id, ...data }) => tx.team.update({ where: { id }, data })),
     );
     if (firstRound)
       await tx.userInventory.updateMany({

@@ -94,7 +94,7 @@ type DraftPick = {
   teamPosition: string;
   positionOrder: number;
   isCaptain: boolean;
-  orders?: { id: number; draftOrder: number }[];
+  orders?: { id: number; draftOrder: number; sortOrder?: number }[];
   playerCount: number;
   usedFee: number;
 };
@@ -699,7 +699,7 @@ export function BigScreenDraft({
       playFlyAnimation(sign.id, targetTeam.id);
       if (draftPick) {
         await queryClient.cancelQueries({ queryKey, exact: true });
-        const orders = new Map(draftPick.orders?.map(({ id, draftOrder }) => [id, draftOrder]));
+        const orders = new Map(draftPick.orders?.map((order) => [order.id, order]));
         const updated = queryClient.setQueryData<DraftData>(queryKey, (current) => {
           if (!current) return current;
           return {
@@ -720,7 +720,8 @@ export function BigScreenDraft({
               ...current.board,
               teams: current.board.teams.map((entry) => ({
                 ...entry,
-                draft_order: orders.get(entry.id) ?? entry.draft_order,
+                draft_order: orders.get(entry.id)?.draftOrder ?? entry.draft_order,
+                sort_order: orders.get(entry.id)?.sortOrder ?? entry.sort_order,
                 ...(entry.id === draftPick.teamId
                   ? { player_count: draftPick.playerCount, used_fee: draftPick.usedFee }
                   : {}),
@@ -1325,9 +1326,7 @@ function DraftTeams({
               </button>
               <div className="big-draft-roster-team-meta">
                 <span>选人顺位 {pickIndex}</span>
-                <span>
-                  对战 {battleIndex + 1} · 对手 {opponent}
-                </span>
+                <span>{allTeamsReady ? `对战 ${battleIndex + 1} · 对手 ${opponent}` : '对战待定'}</span>
                 {useFee ? (
                   <span className={budget > 0 && team.used_fee > budget ? 'is-over-budget' : ''}>
                     费用 {team.used_fee}
