@@ -32,7 +32,7 @@ import { createImageDelivery, IMAGE_KINDS, isUploadedImageName, type ImageKind }
  * 因此数据库里现有的 /assets/... 路径完全不用迁移。
  */
 
-export type UploadKind = 'avatars' | 'user-bg' | 'team-logos' | 'shop-icons' | 'videos';
+export type UploadKind = 'forum' | 'avatars' | 'user-bg' | 'team-logos' | 'shop-icons' | 'videos';
 
 const IMAGE_TYPES: Record<string, string> = {
   '.jpg': 'image/jpeg',

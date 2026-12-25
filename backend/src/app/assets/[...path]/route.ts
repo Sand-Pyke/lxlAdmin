@@ -34,6 +34,7 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
     const [kind, name] = segments;
     if (kind === 'videos') return serveVideo(name, request.headers.get('range'));
     if (
+      kind === 'forum' ||
       kind === 'avatars' ||
       kind === 'user-bg' ||
       kind === 'shop-icons' ||

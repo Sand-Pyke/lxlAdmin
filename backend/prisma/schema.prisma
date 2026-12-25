@@ -539,6 +539,55 @@ model CommunityComment {
 
   @@index([createdAt])
   @@index([parentId])
+  authorId Int?
+  anonymous Boolean @default(false)
+  alias String @default("")
+  title String @default("") @db.VarChar(100)
+  category String @default("综合交流")
+  images String[] @default([])
+  pinned Boolean @default(false)
+  featured Boolean @default(false)
+  locked Boolean @default(false)
+  matchId Int? @unique
+  bumpedAt DateTime @default(now())
+  floorNo Int @default(1)
+  floorId Int?
+  floor CommunityComment? @relation("Floor", fields: [floorId], references: [id], onDelete: Cascade)
+  nested CommunityComment[] @relation("Floor")
+  targetId Int?
+  marks ForumMark[]
+  reports ForumReport[]
+
+  @@index([parentId, pinned, bumpedAt])
+  @@index([authorId, createdAt])
+  @@index([floorId])
+}
+
+model ForumMark {
+  userId Int
+  itemId Int
+  kind String
+  item CommunityComment @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@id([userId, itemId, kind])
+  @@index([itemId, kind])
+}
+
+model ForumReport {
+  userId Int
+  itemId Int
+  reason String
+  createdAt DateTime @default(now())
+  resolved Boolean @default(false)
+  item CommunityComment @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  @@id([userId, itemId])
+  @@index([resolved, createdAt])
+}
+
+model ForumMute {
+  userId Int @id
+  until DateTime
+  adminId Int
+
 }
 
 model Video {

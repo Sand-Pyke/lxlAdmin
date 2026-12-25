@@ -5,12 +5,13 @@ import sharp from 'sharp';
 import type OSS from 'ali-oss';
 import { IMAGE_WIDTHS, thumbnailWidth } from '@/lib/image-thumbnail';
 
-export const IMAGE_KINDS = ['avatars', 'user-bg', 'team-logos', 'shop-icons'] as const;
+export const IMAGE_KINDS = ['forum', 'avatars', 'user-bg', 'team-logos', 'shop-icons'] as const;
 export type ImageKind = (typeof IMAGE_KINDS)[number];
 const FILE_NAME = /^[uts]\d+(_\d+)?\.(jpg|jpeg|png|gif|webp|svg)$/;
 const CAPTAIN_TEAM_LOGO_NAME = /^m\d+_u\d+_[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}\.(jpg|jpeg|png|gif|webp|svg)$/;
 
 export function isUploadedImageName(kind: ImageKind | 'videos', name: string) {
+  if (kind === 'forum') return /^[a-f0-9]{32}\.webp$/.test(name);
   return FILE_NAME.test(name) || (kind === 'team-logos' && CAPTAIN_TEAM_LOGO_NAME.test(name));
 }
 
