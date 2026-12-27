@@ -1,4 +1,4 @@
-import { Alert, App, Descriptions, Form, Input, InputNumber, Modal, Select } from 'antd';
+import { Alert, App, Checkbox, Descriptions, Form, Input, InputNumber, Modal, Select } from 'antd';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { post } from '../api/client';
 import {
@@ -150,12 +150,17 @@ export default function UserActionDialog({
           <p>确认解除该用户的处罚，恢复其报名资格？其他报名条件仍按赛事规则检查。</p>
         )}
         {action === 'password' && (
-          <Alert
-            type="warning"
-            showIcon
-            title="确认重置用户密码？"
-            description="密码将重置为现有业务服务的初始密码，执行成功后显示服务端返回的结果。"
-          />
+          <>
+            <Alert
+              type="warning"
+              showIcon
+              title="确认重置用户密码？"
+              description="密码将重置为现有业务服务的初始密码，并注销该用户的网页和小程序登录状态。"
+            />
+            <Form.Item name="unbindEmail" valuePropName="checked">
+              <Checkbox>同时解绑安全邮箱（仅在核实身份且原邮箱已无法使用时勾选）</Checkbox>
+            </Form.Item>
+          </>
         )}
         {action === 'delete' && (
           <>

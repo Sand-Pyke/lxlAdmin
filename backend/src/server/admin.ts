@@ -1090,15 +1090,20 @@ export async function setUserGameName(userId: number, gameName: string, actorId:
  * 重置用户密码（仅核心管理员可用）：统一重置为固定密码 lxl123456，
  * 普通管理员一律无权限，且不能重置自己的密码。
  */
-export async function resetUserPassword(userId: number, actorId: number) {
+export async function resetUserPassword(userId: number, actorId: number, unbindEmail = false) {
   if (!(await isCoreAdminActor(actorId))) throw forbidden('只有超级vip管理员才能重置密码');
   if (userId === actorId) throw badRequest('不能重置自己的密码');
   const target = await assertCanManageUser(actorId, userId);
-  await prisma.user.update({
-    where: { id: userId },
-    data: { passwordHash: await bcrypt.hash(RESET_PASSWORD, 12) },
+  const passwordHash = await bcrypt.hash(RESET_PASSWORD, 12);
+  await prisma.$transaction(async (tx) => {
+    await tx.user.update({
+      where: { id: userId },
+      data: { passwordHash, sessionVersion: { increment: 1 } },
+    });
+    await tx.emailChallenge.deleteMany({ where: { userId } });
+    if (unbindEmail) await tx.recoveryEmail.deleteMany({ where: { userId } });
   });
-  return { msg: `已将 ${target.username} 的密码重置为 ${RESET_PASSWORD}` };
+  return { msg: `已将 ${target.username} 的密码重置为 ${RESET_PASSWORD}${unbindEmail ? '，已解除邮箱绑定' : ''}` };
 }
 
 /**

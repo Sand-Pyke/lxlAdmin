@@ -46,7 +46,11 @@ function database() {
         return {};
       },
     },
-    $transaction: async (queries) => Promise.all(queries),
+    emailChallenge: { deleteMany: async (input) => writes.push(['codes', input]) },
+    recoveryEmail: { deleteMany: async (input) => writes.push(['email', input]) },
+    async $transaction(queries) {
+      return typeof queries === 'function' ? queries(this) : Promise.all(queries);
+    },
   };
 }
 function token(id, namespace = 'lxl-admin', expires = Date.now() + 60000) {
@@ -155,4 +159,24 @@ test('management shop listing reads shared data without bootstrap or legacy repa
   const db = { shopItem: { findMany: async () => existing } };
   const shop = sourceLoader(db)('server/shop.ts');
   assert.deepEqual(await shop.adminListShopItems(), existing);
+});
+
+test('only core can reset a password, revoke sessions and optionally unlink email', async () => {
+  const db = database();
+  const admin = sourceLoader(db)('server/admin.ts');
+  for (const actor of [2, 3, 53])
+    await assert.rejects(admin.resetUserPassword(53, actor, true), (e) => e.status === 403);
+  assert.equal(db.writes.length, 0);
+  await admin.resetUserPassword(53, 1);
+  assert.deepEqual(
+    db.writes.map(([kind]) => kind),
+    ['user', 'codes'],
+  );
+  assert.deepEqual(db.writes[0][1].data.sessionVersion, { increment: 1 });
+  db.writes.length = 0;
+  await admin.resetUserPassword(53, 1, true);
+  assert.deepEqual(db.writes.slice(1), [
+    ['codes', { where: { userId: 53 } }],
+    ['email', { where: { userId: 53 } }],
+  ]);
 });

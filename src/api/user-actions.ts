@@ -38,6 +38,7 @@ export type UserActionValues = {
   days?: number;
   gameName?: string;
   confirmation?: string;
+  unbindEmail?: boolean;
 };
 export function userRole(user: User) {
   return user.isCoreAdmin
@@ -51,6 +52,7 @@ export function userRole(user: User) {
 export function userActionRequest(action: UserAction, target: User, values: UserActionValues) {
   const body: Record<string, unknown> = { userId: target.id };
   let path = `/api/admin/users/${{ role: 'admin', rank: 'rank', ban: 'ban', unban: 'unban', password: 'password', gameName: 'game_name', delete: 'delete' }[action]}`;
+  if (action === 'password' && values.unbindEmail === true) body.unbindEmail = true;
   if (action === 'role') {
     if (!USER_ROLES.some((role) => role.value === values.role)) throw new Error('请选择有效角色');
     body.role = values.role;

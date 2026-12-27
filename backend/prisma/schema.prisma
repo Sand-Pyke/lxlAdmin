@@ -77,6 +77,9 @@ model User {
   id                    Int                           @id @default(autoincrement())
   username              String                        @unique @db.VarChar(24)
   passwordHash          String
+  sessionVersion        Int @default(0)
+  recovery              RecoveryEmail?
+  emailChallenges       EmailChallenge[]
   /// 是否管理员（普通管理员：可进入后台、管理普通用户，但受限操作仅核心管理员可做）。
   isAdmin               Boolean                       @default(false)
   /// 是否二级管理员（在普通管理员权限之上，额外可重置段位、处罚用户、取消报名）。
@@ -1133,4 +1136,27 @@ model ForumReviewLog {
 
   @@index([createdAt])
   @@index([userId, createdAt])
+}
+
+model RecoveryEmail {
+  userId Int @id
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  email String @unique @db.VarChar(254)
+}
+
+model EmailChallenge {
+  userId Int
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  purpose String
+  digest String
+  attempts Int @default(0)
+  expiresAt DateTime
+  @@id([userId, purpose])
+}
+
+model EmailLimit {
+  key String @id
+  count Int
+  expiresAt DateTime
+  @@index([expiresAt])
 }
