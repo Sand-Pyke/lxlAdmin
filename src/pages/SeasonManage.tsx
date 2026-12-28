@@ -528,11 +528,11 @@ export default function SeasonManage() {
                         run.mutate({
                           url: `/api/admin/season/final`,
                           body: { seasonId },
-                          fallback: '决赛与季军赛已生成',
+                          fallback: '决赛已生成',
                         })
                       }
                     >
-                      生成决赛与季军赛
+                      生成决赛
                     </Button>
                   ) : null}
                 </Space>

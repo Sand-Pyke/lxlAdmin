@@ -148,7 +148,7 @@ function firstSaturdayOfWeek(base: Date): Date {
 /**
  * 旧赛制时间轴（基准日 = 第 1 周周六，即 startDate）：
  * 第 1 周：涅槃组单循环选拔（连续 5 天，每晚 20:00，每天一轮）；第 2 周：瑞士轮（周六 R1+R2、周日 R3）；
- * 第 3 周：淘汰赛（周六半决赛，周日季军赛+决赛）。
+ * 第 3 周：淘汰赛（周六半决赛，周日决赛）。
  */
 const SEASON_SLOTS = {
   week2Saturday: { dayOffset: 7, hour: 19, minute: 30 },
@@ -890,7 +890,7 @@ export async function getSeasonBoard(seasonId: number) {
     swiss_standings: ['DRAFTING', 'LOCKED'].includes(season.status)
       ? []
       : await swissStandings(seasonId),
-    matches: season.matches.map((match) => ({
+    matches: season.matches.filter((m) => m.stage !== 'THIRD' || m.status === 'FINISHED').map((match) => ({
       id: match.id,
       phase: match.phase,
       day_of_week: match.dayOfWeek,
@@ -1811,7 +1811,7 @@ export async function advanceSwiss(seasonId: number) {
 }
 
 /**
- * 赛季收尾名次：冠军/亚军/季军/殿军来自淘汰赛；
+ * 赛季收尾名次：决赛决定冠亚军，半决赛败队按上一阶段排名列第三、第四，保留历史季军赛结果；
  * 未进四强的瑞士轮队伍按瑞士轮战绩排 5-8；涅槃组未晋级队伍按选拔积分排末尾。
  */
 async function finalRankOrder(
@@ -1823,12 +1823,12 @@ async function finalRankOrder(
   const thirdMatch = await db.teamSeasonMatch.findFirst({
     where: { seasonId, phase: 'PLAYOFF', stage: 'THIRD', status: 'FINISHED' },
   });
-  const thirdId = thirdMatch
+  let thirdId = thirdMatch
     ? thirdMatch.scoreOne > thirdMatch.scoreTwo
       ? thirdMatch.teamOneId
       : thirdMatch.teamTwoId
     : null;
-  const fourthId = thirdMatch
+  let fourthId = thirdMatch
     ? thirdMatch.scoreOne > thirdMatch.scoreTwo
       ? thirdMatch.teamTwoId
       : thirdMatch.teamOneId
@@ -1839,6 +1839,19 @@ async function finalRankOrder(
     seasonStandings(seasonId, db),
     db.teamSeason.findUnique({ where: { id: seasonId }, select: { scheduleMode: true } }),
   ]);
+  if (!thirdMatch) {
+    const semis = await db.teamSeasonMatch.findMany({
+      where: { seasonId, phase: 'PLAYOFF', stage: 'SEMIFINAL', status: 'FINISHED' },
+      select: { teamOneId: true, teamTwoId: true },
+    });
+    const four = new Set(semis.flatMap((m) => [m.teamOneId, m.teamTwoId]));
+    const previous = swiss.length ? swiss : points;
+    const runners = previous
+      .map((row) => row.team_id)
+      .filter((id) => four.has(id) && id !== championId && id !== runnerupId);
+    thirdId = runners[0] ?? null;
+    fourthId = runners[1] ?? null;
+  }
   const qualified = new Set(
     [championId, runnerupId, thirdId, fourthId].filter((id): id is number => id != null),
   );
@@ -1866,11 +1879,10 @@ async function finalRankOrder(
 
 async function completeSeasonPodium(seasonId: number) {
   const champion = await withSeasonTeamLock(seasonId, async (tx) => {
-    const podium = await tx.teamSeasonMatch.findMany({
-      where: { seasonId, phase: 'PLAYOFF', stage: { in: ['FINAL', 'THIRD'] }, status: 'FINISHED' },
+    const final = await tx.teamSeasonMatch.findFirst({
+      where: { seasonId, phase: 'PLAYOFF', stage: 'FINAL', status: 'FINISHED' },
     });
-    const final = podium.find((match) => match.stage === 'FINAL');
-    if (!final || !podium.some((match) => match.stage === 'THIRD')) return null;
+    if (!final) return null;
     const [winner, runnerup] =
       final.scoreOne > final.scoreTwo
         ? [final.teamOneId, final.teamTwoId]
@@ -1882,7 +1894,7 @@ async function completeSeasonPodium(seasonId: number) {
     await tx.teamSeason.update({ where: { id: seasonId }, data: { status: 'FINISHED' } });
     return winner;
   });
-  if (champion === null) return { msg: '战果已录入，等待决赛和季军赛全部打完' };
+  if (champion === null) return { msg: '战果已录入，等待决赛结束' };
   await distributeSeasonPrizes(seasonId).catch(() => undefined);
   return { msg: '淘汰赛已结束，最终名次已更新', champion_team_id: champion };
 }
@@ -1907,8 +1919,7 @@ export async function finishSeasonMatch(
   )
     throw badRequest('草稿赛程不能录入比分');
   const editingFinishedMatch = match.status === 'FINISHED';
-  const requiresBothPodiumMatches =
-    !!match.season.scheduleMode && (match.stage === 'FINAL' || match.stage === 'THIRD');
+  if (match.stage === 'THIRD' && !editingFinishedMatch) throw badRequest('季军赛已取消');
   if (editingFinishedMatch && !(actorId && (await isCoreAdminActor(actorId)))) {
     throw forbidden('本场已结束，只有核心管理员可以修改比分');
   }
@@ -1931,7 +1942,7 @@ export async function finishSeasonMatch(
       },
       { timeout: 30000 },
     );
-    if (requiresBothPodiumMatches) return completeSeasonPodium(match.seasonId);
+    if (match.stage === 'FINAL' || match.stage === 'THIRD') return completeSeasonPodium(match.seasonId);
 
     if (match.phase === 'POINTS') {
       // 涅槃组选拔比分被修改：积分榜随之更新；若赛季已结束则重算最终名次。
@@ -2027,26 +2038,6 @@ export async function finishSeasonMatch(
       return { msg: '半决赛比分已修改，相关对阵和名次已更新', phase: 'SEMIFINAL' as const };
     }
 
-    if (match.stage === 'FINAL') {
-      const winnerId = scoreOne > scoreTwo ? match.teamOneId : match.teamTwoId;
-      const loserId = scoreOne > scoreTwo ? match.teamTwoId : match.teamOneId;
-      const order = await finalRankOrder(match.seasonId, winnerId, loserId);
-      await prisma.$transaction([
-        ...order.map((teamId, index) =>
-          prisma.teamSeasonTeam.update({
-            where: { id: teamId },
-            data: { finalRank: index + 1 },
-          }),
-        ),
-        prisma.teamSeason.update({
-          where: { id: match.seasonId },
-          data: { status: 'FINISHED' },
-        }),
-      ]);
-      await distributeSeasonPrizes(match.seasonId).catch(() => undefined);
-      return { msg: '决赛比分已修改，最终名次已更新', phase: 'FINAL' as const };
-    }
-
     return { msg: '战果已修改', phase: match.phase };
   }
 
@@ -2062,7 +2053,7 @@ export async function finishSeasonMatch(
     },
     { timeout: 30000 },
   );
-  if (requiresBothPodiumMatches) return completeSeasonPodium(match.seasonId);
+  if (match.stage === 'FINAL') return completeSeasonPodium(match.seasonId);
 
   if (match.phase === 'POINTS') {
     return { msg: '战果已录入', phase: 'POINTS' as const };
@@ -2083,10 +2074,7 @@ export async function finishSeasonMatch(
     };
   }
 
-  const winnerId = scoreOne > scoreTwo ? match.teamOneId : match.teamTwoId;
-  const loserId = scoreOne > scoreTwo ? match.teamTwoId : match.teamOneId;
-
-  // 半决赛：只推进状态，决赛/季军赛对阵等两场都录完再生成。
+  // 两场半决赛均录入后，由管理员生成决赛。
   if (match.stage === 'SEMIFINAL') {
     const pending = await prisma.teamSeasonMatch.count({
       where: {
@@ -2100,7 +2088,7 @@ export async function finishSeasonMatch(
       msg:
         pending > 0
           ? `半决赛战果已录入，还有 ${pending} 场半决赛未录入`
-          : '半决赛已全部打完，可以生成决赛与季军赛对阵',
+          : '半决赛已全部打完，可以生成决赛对阵',
       phase: 'SEMIFINAL' as const,
       final_ready: pending === 0,
     };
@@ -2126,28 +2114,7 @@ export async function finishSeasonMatch(
     };
   }
 
-  // 季军赛：只记录，不影响赛季结束（等决赛打完一并收尾）。
-  if (match.stage === 'THIRD') {
-    return { msg: '季军赛战果已录入', phase: 'PLAYOFF' as const };
-  }
-
-  // 决赛：写全部名次（冠军/亚军/季军/殿军 + 瑞士轮与涅槃组名次），赛季结束。
-  const order = await finalRankOrder(match.seasonId, winnerId, loserId);
-  await prisma.$transaction([
-    ...order.map((teamId, index) =>
-      prisma.teamSeasonTeam.update({ where: { id: teamId }, data: { finalRank: index + 1 } }),
-    ),
-    prisma.teamSeason.update({
-      where: { id: match.seasonId },
-      data: { status: 'FINISHED' },
-    }),
-  ]);
-  await distributeSeasonPrizes(match.seasonId).catch(() => undefined);
-  return {
-    msg: '决赛已打完，周冠军诞生！',
-    phase: 'FINAL' as const,
-    champion_team_id: winnerId,
-  };
+  return { msg: '战果已录入', phase: match.phase };
 }
 
 /** 核心管理员：把一场战队赛重置到开赛前（清比分、清战绩、恢复 CREATED）。 */
@@ -2238,7 +2205,7 @@ export async function startPlayoffs(seasonId: number, pairs?: SemifinalPair[]) {
   });
 }
 
-/** 两场半决赛结束后生成 BO5 决赛与季军赛。 */
+/** 两场半决赛结束后生成一场 BO5 决赛。 */
 export async function startFinal(seasonId: number) {
   return withSeasonTeamLock(seasonId, async (tx) => {
     const season = await tx.teamSeason.findUnique({
@@ -2248,9 +2215,9 @@ export async function startFinal(seasonId: number) {
     if (!season) throw notFound('战队赛不存在');
     if (season.status !== 'PLAYOFFS') throw badRequest('当前状态不能生成决赛');
     const hasFinal = await tx.teamSeasonMatch.count({
-      where: { seasonId, phase: 'PLAYOFF', stage: { in: ['FINAL', 'THIRD'] } },
+      where: { seasonId, phase: 'PLAYOFF', stage: 'FINAL' },
     });
-    if (hasFinal) throw badRequest('决赛或季军赛已生成');
+    if (hasFinal) throw badRequest('决赛已生成');
 
     const semis = await tx.teamSeasonMatch.findMany({
       where: { seasonId, phase: 'PLAYOFF', stage: 'SEMIFINAL' },
@@ -2260,31 +2227,29 @@ export async function startFinal(seasonId: number) {
     if (semis.some((match) => match.status !== 'FINISHED')) {
       throw badRequest('还有半决赛未录入战果');
     }
-    const outcomes = semis.map((match) =>
-      match.scoreOne > match.scoreTwo
-        ? [match.teamOneId, match.teamTwoId]
-        : [match.teamTwoId, match.teamOneId],
+    const winners = semis.map((match) =>
+      match.scoreOne > match.scoreTwo ? match.teamOneId : match.teamTwoId,
     );
     const startDate = season.startDate ?? new Date();
     const scheduledAt =
       season.scheduleMode === 'ROUND_ROBIN'
         ? playoffKickoff(startDate, season._count.teams, true)
         : slotTime(SEASON_SLOTS.week3Sunday, startDate);
-    await tx.teamSeasonMatch.createMany({
-      data: (['FINAL', 'THIRD'] as const).map((stage, index) => ({
+    await tx.teamSeasonMatch.create({
+      data: {
         seasonId,
         phase: 'PLAYOFF',
-        stage,
+        stage: 'FINAL',
         dayOfWeek: 0,
         roundNo: 1,
-        scheduleOrder: index,
+        scheduleOrder: 0,
         bo: 'BO5',
         scheduledAt,
-        teamOneId: outcomes[0][index],
-        teamTwoId: outcomes[1][index],
-      })),
+        teamOneId: winners[0],
+        teamTwoId: winners[1],
+      },
     });
-    return { msg: 'BO5 决赛与季军赛对阵已生成' };
+    return { msg: 'BO5 决赛对阵已生成' };
   });
 }
 
@@ -2324,7 +2289,7 @@ export async function getSeasonView(seasonId: number) {
       : null,
     standings,
     swiss_standings: swiss,
-    matches: matches.map((match) => ({
+    matches: matches.filter((m) => m.stage !== 'THIRD' || m.status === 'FINISHED').map((match) => ({
       id: match.id,
       phase: match.phase,
       day_of_week: match.dayOfWeek,

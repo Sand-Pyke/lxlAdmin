@@ -292,6 +292,7 @@ export async function openMarket(body: Record<string, unknown>) {
     } else {
       await tx.$queryRaw`SELECT "id" FROM "TeamSeasonMatch" WHERE "id" = ${seasonMatchId} FOR UPDATE`;
       const scored = await tx.teamSeasonMatch.findUnique({ where: { id: seasonMatchId! } });
+      if (scored?.stage === 'THIRD') throw badRequest('季军赛已取消');
       if (scored?.status === 'FINISHED' || (scored && (scored.scoreOne > 0 || scored.scoreTwo > 0)))
         throw badRequest('该场已录入比分，不能再开盘');
     }
@@ -733,7 +734,7 @@ export async function listOpenableMatches() {
       select: { id: true, name: true, date: true, status: true, bo: true, roundFormats: true },
     }),
     prisma.teamSeasonMatch.findMany({
-      where: { status: { not: 'FINISHED' } },
+      where: { status: { not: 'FINISHED' }, OR: [{ stage: null }, { stage: { not: 'THIRD' } }] },
       orderBy: [{ scheduledAt: 'desc' }, { id: 'desc' }],
       take: 50,
       select: {

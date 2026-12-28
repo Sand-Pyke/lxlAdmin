@@ -1559,6 +1559,39 @@ try {
   await assert.rejects(()=>setLock(false),/不能解锁/);
   console.log('PASS roster lock, draft recovery and adding a fifth team');
   {
+    const seasonId = groupSeason.id;
+    await db.teamSeasonMatch.updateMany({
+      where: { seasonId, phase: 'POINTS' },
+      data: { status: 'FINISHED', scoreOne: 2, scoreTwo: 0 },
+    });
+    await post('/api/admin/season/playoffs', cookies.core, { seasonId });
+    const semis = (await readGroupMatches()).filter((m) => m.stage === 'SEMIFINAL');
+    assert.equal(semis.length, 2);
+    const record = (m) => post('/api/admin/season/match/finish', cookies.core, {
+      matchId: m.id, scoreOne: 0, scoreTwo: 3,
+    });
+    await record(semis[0]);
+    await assert.rejects(() => post('/api/admin/season/final', cookies.core, { seasonId }), /未录入/);
+    await record(semis[1]);
+    await post('/api/admin/season/final', cookies.core, { seasonId });
+    const finals = await db.teamSeasonMatch.findMany({
+      where: { seasonId, phase: 'PLAYOFF', stage: { in: ['THIRD', 'FINAL'] } },
+    });
+    assert.equal(finals.length, 1);
+    assert.equal(finals[0].stage, 'FINAL');
+    assert.equal(finals[0].bo, 'BO5');
+    assert.deepEqual(new Set([finals[0].teamOneId, finals[0].teamTwoId]),
+      new Set(semis.map((m) => m.team_two_id)));
+    await record(finals[0]);
+    const result = await db.teamSeason.findUniqueOrThrow({
+      where: { id: seasonId }, include: { teams: { orderBy: { finalRank: 'asc' } } },
+    });
+    assert.equal(result.status, 'FINISHED');
+    assert.deepEqual(result.teams.map(t => t.finalRank), [1, 2, 3, 4, 5]);
+    assert.equal(result.teams[0].id, finals[0].teamTwoId);
+    console.log('PASS round-robin playoffs end with one BO5 final');
+  }
+  {
     const swiss = await post('/api/admin/season/create', cookies.core, {
       name: 'Standalone Swiss',
       scheduleMode: 'SWISS',
@@ -1699,11 +1732,14 @@ try {
     const podium = (await swissBoard()).matches;
     const titleMatch = podium.find((m) => m.stage === 'FINAL');
     assert.deepEqual(new Set([titleMatch.team_one_id, titleMatch.team_two_id]), new Set([a, b]));
+    assert.equal(titleMatch.bo, 'BO5');
+    assert.equal(podium.filter((m) => m.stage === 'FINAL').length, 1);
+    assert.equal(await db.teamSeasonMatch.count({ where: { seasonId: swiss.id, stage: 'THIRD' } }), 0);
+    await assert.rejects(() => swissPost('final'), /决赛已生成/);
     await finish(titleMatch);
-    assert.equal((await swissBoard()).season.status, 'PLAYOFFS');
-    await finish(podium.find((m) => m.stage === 'THIRD'));
     const ranked = await swissBoard();
     assert.equal(ranked.season.status, 'FINISHED');
+    assert.deepEqual([a, b, c, d].map((id) => ranked.teams.find((t) => t.id === id).final_rank), [1, 2, 3, 4]);
     assert.deepEqual(ranked.teams.map((t) => t.final_rank).sort(), [1, 2, 3, 4, 5, 6, 7, 8]);
     console.log('PASS standalone eight-team Swiss, saved draw, five rounds and playoffs');
   }
