@@ -118,6 +118,7 @@ export default function MatchManage() {
   const board = boardQuery.data;
   const canEditFormat = Boolean(
     board &&
+    board.match.bo !== '竞拍模式' &&
     (board.match.status === 'CREATED' ||
       (isCoreAdmin && board.match.bo !== CUSTOM_FORMAT && board.match.bo !== 'BO5')),
   );
@@ -196,7 +197,9 @@ export default function MatchManage() {
     }));
 
   const scoreRound = board?.current_round ?? 1;
-  const scoreBo = board ? boForRound(board.match.bo, scoreEditingRound, board.match.round_formats) : 'BO1';
+  const scoreBo = board
+    ? boForRound(board.match.bo, scoreEditingRound, board.match.round_formats)
+    : 'BO1';
   const earlySemifinal = scoreEditingRound !== scoreOpenedFromRound;
   const needsWildcard =
     board &&
@@ -306,7 +309,7 @@ export default function MatchManage() {
                 <Tag>{board.match.bo}</Tag>
                 {board.match.min_signup_rank && <Tag>{board.match.min_signup_rank}及以上</Tag>}
                 {board.match.max_signup_rank && <Tag>{board.match.max_signup_rank}及以下</Tag>}
-                {board.match.bo === CUSTOM_FORMAT && (
+                {(board.match.bo === CUSTOM_FORMAT || board.match.bo === '竞拍模式') && (
                   <>
                     <Tag>{(board.match.custom_team_count ?? 0) * 5} 人</Tag>
                     <Tag>{board.match.round_formats?.join(' / ')}</Tag>
@@ -322,11 +325,13 @@ export default function MatchManage() {
                 )}
                 <Switch
                   aria-label="赛事计费"
+                  disabled={
+                    board.match.bo === '竞拍模式' || statusGate(board.match.status !== 'CREATED')
+                  }
                   checked={board.match.use_fee}
                   checkedChildren="计费"
                   unCheckedChildren="免计费"
                   loading={run.isPending}
-                  disabled={statusGate(board.match.status !== 'CREATED')}
                   onChange={(useFee) =>
                     run.mutate({
                       url: `/api/admin/match/set_fee/${matchId}`,
@@ -499,22 +504,19 @@ export default function MatchManage() {
               <Space wrap>
                 <Typography.Text type="secondary">选人与对阵</Typography.Text>
                 <Button
-                  aria-label="大屏选人"
+                  aria-label={board.match.bo === '竞拍模式' ? '竞拍模式' : '大屏选人'}
                   size="small"
                   icon={<FullscreenOutlined />}
-                  disabled={statusGate(board.match.status !== 'CREATED')}
-                  onClick={() => navigate(`/draft/${matchId}`)}
+                  disabled={
+                    board.match.bo !== '竞拍模式' && statusGate(board.match.status !== 'CREATED')
+                  }
+                  onClick={() =>
+                    navigate(
+                      board.match.bo === '竞拍模式' ? '/auction/' + matchId : `/draft/${matchId}`,
+                    )
+                  }
                 >
-                  大屏选人
-                </Button>
-                <Button
-                  aria-label="大屏选人 2.0"
-                  size="small"
-                  icon={<FullscreenOutlined />}
-                  disabled={board.match.status !== 'CREATED'}
-                  onClick={() => navigate(`/draft/${matchId}/v2`)}
-                >
-                  大屏选人 2.0
+                  {board.match.bo === '竞拍模式' ? '竞拍模式' : '大屏选人'}
                 </Button>
                 {can(viewer, 'draft.view') && can(viewer, 'draft.control') && <DraftMusicManager />}
                 {can(viewer, 'draft.view') ? (
@@ -544,7 +546,11 @@ export default function MatchManage() {
                   ) : null}
                 </Space>
               ) : (
-                <Typography.Text type="secondary">尚未创建队伍，请先进行大屏选人。</Typography.Text>
+                <Typography.Text type="secondary">
+                  {board.match.bo === '竞拍模式'
+                    ? '等待竞拍队长报名。'
+                    : '尚未创建队伍，请先进行大屏选人。'}
+                </Typography.Text>
               )}
             </Space>
           </Card>
@@ -638,6 +644,7 @@ export default function MatchManage() {
               )}
               <Form.Item name="captain_position" label="队长分路">
                 <Select
+                  disabled={board.match.bo === '竞拍模式'}
                   options={[
                     { value: '', label: '不指定（沿用首位入队者为队长）' },
                     ...['TOP', 'JUG', 'MID', 'ADC', 'SUP'].map((value) => ({
@@ -835,7 +842,12 @@ export default function MatchManage() {
                 {
                   onSuccess: () => {
                     setScoreOpen(false);
-                    if (remaining === 0 && !earlySemifinal && needsWildcard && board.match.status === 'LIVE') {
+                    if (
+                      remaining === 0 &&
+                      !earlySemifinal &&
+                      needsWildcard &&
+                      board.match.status === 'LIVE'
+                    ) {
                       setWildcardTeamId(null);
                       setWildcardOpen(true);
                     }

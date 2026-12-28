@@ -79,6 +79,11 @@ export async function cleanupCaptainLogo(logo: string) {
 export async function assertCaptainTeamsEditable(tx: Prisma.TransactionClient, matchId: number) {
   const match = await tx.match.findUniqueOrThrow({ where: { id: matchId } });
   if (
+    match.bo === '竞拍模式' &&
+    (await tx.auctionRoom.findUnique({ where: { matchId }, select: { matchId: true } }))
+  )
+    throw badRequest('竞拍队伍已锁定');
+  if (
     match.status !== 'CREATED' ||
     (await tx.matchSignup.count({
       where: {
@@ -193,7 +198,7 @@ export async function syncCaptainTeams(tx: Prisma.TransactionClient, matchId: nu
       });
     }
   }
-  if (seatingChanged && match.captainPosition) {
+  if (match.bo !== '竞拍模式' && seatingChanged && match.captainPosition) {
     let ready = true;
     try {
       await assertCaptainTeamsReady(tx, matchId);

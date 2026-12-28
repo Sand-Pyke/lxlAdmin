@@ -92,7 +92,6 @@
     "api/sponsors",
     "api/health"
   ],
-  "retired": ["/api/admin/auction/**"],
   "files": [
     {
       "path": "src/app/api/admin/community/[id]/route.ts",

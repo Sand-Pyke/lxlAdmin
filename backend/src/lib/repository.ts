@@ -201,6 +201,13 @@ export async function signupForMatch(matchId: number, userId: number, options: S
         const match = await tx.match.findUnique({ where: { id: matchId } });
         if (!match) return { kind: 'not_found' as const };
         if (match.status !== 'CREATED') return { kind: 'closed' as const };
+        if (match.bo === '竞拍模式') {
+          if (await tx.auctionRoom.findUnique({ where: { matchId }, select: { matchId: true } }))
+            throw badRequest('竞拍已锁定报名');
+          const intro = options.declaration?.trim() || '';
+          if (Array.from(intro).length < 5 || intro.length > 50)
+            throw badRequest('请填写 5～50 字自我介绍');
+        }
         const existingSignup = await tx.matchSignup.findUnique({
           where: { userId_matchId: { userId, matchId } },
           select: { id: true },
@@ -208,7 +215,11 @@ export async function signupForMatch(matchId: number, userId: number, options: S
         if (existingSignup) return { kind: 'exists' as const };
         const profile = await tx.playerProfile.findUnique({ where: { userId } });
         if (match.minSignupRank || match.maxSignupRank) {
-          const rankError = signupRankError(profile?.rank, match.minSignupRank, match.maxSignupRank);
+          const rankError = signupRankError(
+            profile?.rank,
+            match.minSignupRank,
+            match.maxSignupRank,
+          );
           if (rankError) throw badRequest(rankError);
         }
         const position = options.mainPosition ?? profile?.mainPosition ?? 'FILL';
@@ -295,8 +306,14 @@ export async function removeSignupAndPromote(signupId: number) {
     removedLogo = signup.captainTeamLogo;
     const match = await tx.match.findUnique({
       where: { id: signup.matchId },
-      select: { status: true, captainPosition: true, name: true },
+      select: {
+        status: true,
+        captainPosition: true,
+        name: true,
+        auctionRoom: { select: { matchId: true } },
+      },
     });
+    if (match?.auctionRoom) throw badRequest('竞拍名单已锁定');
     if (match?.status === 'CREATED') {
       await tx.matchHeroProtection.deleteMany({
         where: { matchId: signup.matchId, ownerId: signup.userId, card: { consumedAt: null } },
@@ -351,10 +368,7 @@ export async function cancelSignupForMatch(matchId: number, userId: number) {
  * 超出的选手自动进入候补；名额放宽（例如 BO3 切六队）时，候补按报名顺序自动递补为正式。
  * BO1 不限制名额（positionLimit 为 null），全部转为正式。
  */
-export async function rebalanceSignupWaitlist(
-  matchId: number,
-  db: Prisma.TransactionClient,
-) {
+export async function rebalanceSignupWaitlist(matchId: number, db: Prisma.TransactionClient) {
   const match = await db.match.findUniqueOrThrow({
     where: { id: matchId },
     select: { captainPosition: true, bo: true, customTeamCount: true, name: true },

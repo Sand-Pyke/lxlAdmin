@@ -18,8 +18,7 @@ function walk(directory) {
   for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
     const file = path.join(directory, entry.name);
     if (entry.isDirectory()) walk(file);
-    else if (entry.name === 'route.ts' && !file.includes(`${path.sep}auction${path.sep}`))
-      entries.push(file);
+    else if (entry.name === 'route.ts') entries.push(file);
   }
 }
 walk(path.join(sourceRoot, 'app/api/admin'));
@@ -124,7 +123,6 @@ write(
             .replaceAll('\\', '/')
             .replace('/route.ts', ''),
         ),
-      retired: ['/api/admin/auction/**'],
       files: manifest,
     },
     null,

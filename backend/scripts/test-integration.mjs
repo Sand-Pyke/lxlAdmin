@@ -601,21 +601,9 @@ try {
   assert.equal(finishedBo5.championTeamId, bo5Teams[0].id);
   console.log('PASS regular BO5 creation, two-team lineup, score and championship');
 
-  const { id: balancedId } = await post('/api/admin/match/create', cookies.admin, {
-    name: 'Balanced draft fixture',
-    bo: 'BO3',
-  });
-  const balancedTeams = await db.team.createManyAndReturn({
-    data: Array.from({ length: 4 }, (_, index) => ({
-      matchId: balancedId,
-      name: `Balanced ${index}`,
-    })),
-  });
-  const adc = ['王者', '大师', '钻石', '翡翠'];
-  const support = ['黄金', '钻石', '大师', '大师+'];
-  const balancedPlayers = await db.user.createManyAndReturn({
-    data: Array.from({ length: 20 }, (_, index) => ({
-      username: `balance-player-${index}`,
+  const regroupPlayers = await db.user.createManyAndReturn({
+    data: Array.from({ length: 6 }, (_, index) => ({
+      username: `regroup-player-${index}`,
       passwordHash,
     })),
   });
@@ -628,7 +616,7 @@ try {
     });
     const groupPath = '/api/admin/match/regroup/' + groupMatch.id;
     const original = await db.matchSignup.createManyAndReturn({
-      data: balancedPlayers.slice(0, 6).map((player, i) => ({
+      data: regroupPlayers.map((player, i) => ({
         matchId: groupMatch.id,
         userId: player.id,
         mainPosition: i === 1 ? 'ADC' : 'TOP',
@@ -648,7 +636,7 @@ try {
         effectType: 'FEE_REDUCTION_CARD',
       },
     });
-    const captainUser = balancedPlayers[1].id;
+    const captainUser = regroupPlayers[1].id;
     const groupInventory = await db.userInventory.create({
       data: { itemId: groupCard.id, userId: captainUser, status: 'USED' },
     });
@@ -690,7 +678,7 @@ try {
     const merge = { mode: 'merge', otherId: newId, name: 'Combined' };
     assert.equal(await rejectedGroup(merge), 403);
     const duplicate = await db.matchSignup.create({
-      data: { userId: balancedPlayers[0].id, matchId: newId },
+      data: { userId: regroupPlayers[0].id, matchId: newId },
     });
     assert.equal(await rejectedGroup(merge, cookies.core), 400);
     await db.matchSignup.delete({ where: { id: duplicate.id } });
@@ -724,88 +712,6 @@ try {
       'PASS rank split, stale preview, permission checks, captain settings, merge and waitlist',
     );
   }
-  const balancedSignups = await db.matchSignup.createManyAndReturn({
-    data: balancedPlayers.map((player, index) => {
-      const team = Math.floor(index / 5);
-      const slot = index % 5;
-      const assigned = slot < 3 && index !== 2;
-      return {
-        matchId: balancedId,
-        userId: player.id,
-        mainPosition: positions[slot],
-        rankAtSignup: ['王者', '黄金', '黄金', adc[team], support[team]][slot],
-        teamId: assigned ? balancedTeams[team].id : null,
-        teamPosition: assigned ? positions[slot] : '',
-        positionOrder: assigned ? slot + 1 : 0,
-        isCaptain: slot === 0,
-      };
-    }),
-  });
-  const balancedBody = {
-    matchId: balancedId,
-    balancedDraft: true,
-    draftTeamIds: balancedTeams.map((team) => team.id),
-  };
-  const autoRoute = '/api/admin/team/auto_assign';
-  assert.equal(
-    (await call(autoRoute, { method: 'POST', cookie: cookies.admin, body: balancedBody })).status,
-    400,
-  );
-  const assignRoute = '/api/admin/team/assign';
-  const pick = await post(assignRoute, cookies.admin, {
-    ...balancedBody,
-    signId: balancedSignups[2].id,
-    teamId: balancedTeams[0].id,
-    teamPosition: 'MID',
-  });
-  assert.equal(pick.draftPick.signId, balancedSignups[2].id);
-  assert.equal(pick.draftPick.teamId, balancedTeams[0].id);
-  assert.equal(pick.draftPick.teamPosition, 'MID');
-  assert.equal(pick.draftPick.playerCount, 3);
-  assert.equal(pick.draftOrderUpdated, true);
-  assert.equal(pick.draftPick.orders.length, 4);
-  const fourthPick = await call(assignRoute, {
-    method: 'POST',
-    cookie: cookies.admin,
-    body: {
-      ...balancedBody,
-      signId: balancedSignups[3].id,
-      teamId: balancedTeams[0].id,
-      teamPosition: 'ADC',
-    },
-  });
-  assert.equal(fourthPick.status, 400);
-  const missing = balancedSignups[3];
-  await db.matchSignup.update({ where: { id: missing.id }, data: { isWaitlisted: true } });
-  assert.equal(
-    (await call(autoRoute, { method: 'POST', cookie: cookies.admin, body: balancedBody })).status,
-    400,
-  );
-  assert.equal(
-    await db.matchSignup.count({ where: { matchId: balancedId, teamId: { not: null } } }),
-    12,
-  );
-  await db.matchSignup.update({ where: { id: missing.id }, data: { isWaitlisted: false } });
-  const completed = await post(autoRoute, cookies.admin, balancedBody);
-  assert.equal(completed.assigned, 8);
-  assert.match(completed.msg, /最大差 0 分/);
-  const balancedBoard = await (
-    await call(`/api/admin/teams/${balancedId}`, { cookie: cookies.admin })
-  ).json();
-  assert.deepEqual(
-    balancedBoard.teams.map((team) => [team.player_count, team.used_fee]),
-    Array.from({ length: 4 }, () => [5, 21]),
-  );
-  for (const [index, signup] of balancedSignups.entries()) {
-    if (index % 5 >= 3) continue;
-    const assigned = balancedBoard.signs.find((sign) => sign.id === signup.id);
-    assert.equal(assigned.team_id, balancedTeams[Math.floor(index / 5)].id);
-    assert.equal(assigned.team_pos, positions[index % 5]);
-  }
-  assert.equal((await post(autoRoute, cookies.admin, balancedBody)).assigned, 0);
-  console.log(
-    'PASS draft 2.0 preserves manual picks, rejects incomplete plans and balances all final teams',
-  );
   const season = await post('/api/admin/season/create', cookies.core, { name: 'Fixture season' });
   const seasonId = season.id;
   await db.teamSeason.update({ where: { id: seasonId }, data: { status: 'DRAFTING' } });

@@ -15,6 +15,7 @@ const Seasons = lazy(() => import('./pages/Seasons'));
 const Shop = lazy(() => import('./pages/Shop'));
 const Markets = lazy(() => import('./pages/Markets'));
 const Recharge = lazy(() => import('./pages/Recharge'));
+const AuctionScreen = lazy(() => import('./pages/AuctionScreen'));
 const Draft = lazy(() => import('./pages/Draft'));
 const DraftLineup = lazy(() => import('./pages/DraftLineup'));
 const MatchManage = lazy(() => import('./pages/MatchManage'));
@@ -129,11 +130,9 @@ export default function Application() {
         <Routes>
           <Route path="/login" element={<LoginRoute />} />
           <Route element={<PermissionGate />}>
+            <Route path="auction/:id" element={<AuctionScreen />} />
             <Route path="draft/:id" element={<Draft />} />
             <Route path="admin/pick/:id" element={<Draft />} />
-            <Route path="admin/auction/:id" element={<Draft balancedDraft />} />
-            <Route path="auction/:id" element={<Draft balancedDraft />} />
-            <Route path="draft/:id/v2" element={<Draft balancedDraft />} />
             <Route element={<Shell />}>
               <Route element={<ModuleGate />}>
                 <Route index element={<Dashboard />} />

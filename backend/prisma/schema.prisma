@@ -130,8 +130,6 @@ model User {
   matchSubstitutionsIn  TeamSeasonMatchSubstitution[] @relation("SeasonMatchSubstitutionSubstitute")
   heroProtectionCards   HeroProtectionCard[]
   heroProtections       MatchHeroProtection[]
-  auctionLots          AuctionDraftLot[]
-  auctionPicks         AuctionDraftPick[]
 
   liveStreamRooms       LiveStreamRoom[]
 
@@ -176,6 +174,7 @@ model PlayerAccount {
 }
 
 model Match {
+  auctionRoom AuctionRoom?
   id               Int               @id @default(autoincrement())
   name             String
   /// 赛事类型：REGULAR 走原有单败链路；TEAM_LEAGUE 走战队赛赛季域（TeamSeason）。
@@ -236,7 +235,6 @@ model Match {
   rounds           MatchRound[]
   scores           MatchScore[]
   gameRecords      MatchGameRecord[]
-  auctionDraft     AuctionDraft?
   feeCardUses      MatchFeeCardUse[]
   allInCardUses    MatchAllInCardUse[]
 
@@ -277,85 +275,6 @@ model MatchHeroProtection {
 
   @@unique([matchId, roundNo, teamId])
   @@index([ownerId])
-}
-
-enum AuctionStatus {
-  SETUP
-  AUCTIONING
-  FINISHED
-}
-
-enum AuctionLotStatus {
-  PENDING
-  AUCTIONING
-  SOLD
-  PASSED
-  ASSIGNED
-}
-
-/// 大屏选人 2.0：一场赛事的拍卖选人配置与状态。
-model AuctionDraft {
-  id                Int               @id @default(autoincrement())
-  matchId           Int               @unique
-  budgetPerTeam     Int               @default(100)
-  minBidIncrement   Int               @default(1)
-  auctionDurationSec Int              @default(20)
-  extendSec         Int               @default(5)
-  teamSize          Int               @default(5)
-  status            AuctionStatus     @default(SETUP)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  match             Match             @relation(fields: [matchId], references: [id], onDelete: Cascade)
-  lots              AuctionDraftLot[]
-  picks             AuctionDraftPick[]
-}
-
-/// 拍卖队列：每个待拍选手一条。
-model AuctionDraftLot {
-  id             Int              @id @default(autoincrement())
-  auctionDraftId Int
-  userId         Int
-  sortOrder      Int              @default(0)
-  reservePrice   Int              @default(1)
-  status         AuctionLotStatus @default(PENDING)
-  startedAt      DateTime?
-  endsAt         DateTime?
-  auctionDraft   AuctionDraft     @relation(fields: [auctionDraftId], references: [id], onDelete: Cascade)
-  user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  bids           AuctionDraftBid[]
-
-  @@unique([auctionDraftId, userId])
-  @@index([auctionDraftId, sortOrder])
-}
-
-/// 出价日志（只追加）。
-model AuctionDraftBid {
-  id        Int             @id @default(autoincrement())
-  lotId     Int
-  teamId    Int
-  amount    Int
-  createdAt DateTime        @default(now())
-  lot       AuctionDraftLot @relation(fields: [lotId], references: [id], onDelete: Cascade)
-  team      Team            @relation(fields: [teamId], references: [id], onDelete: Cascade)
-
-  @@index([lotId])
-}
-
-/// 成交记录（拍卖结果）。
-model AuctionDraftPick {
-  id             Int          @id @default(autoincrement())
-  auctionDraftId Int
-  teamId         Int
-  userId         Int
-  price          Int
-  roundNo        Int          @default(0)
-  createdAt      DateTime     @default(now())
-  auctionDraft   AuctionDraft @relation(fields: [auctionDraftId], references: [id], onDelete: Cascade)
-  team           Team         @relation(fields: [teamId], references: [id], onDelete: Cascade)
-  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  @@unique([auctionDraftId, userId])
-  @@index([auctionDraftId, teamId])
 }
 
 model MatchSignup {
@@ -415,8 +334,6 @@ model Team {
   heroProtections MatchHeroProtection[]
   matchesAsOne Match[]           @relation("MatchTeamOne")
   matchesAsTwo Match[]           @relation("MatchTeamTwo")
-  auctionBids  AuctionDraftBid[]
-  auctionPicks AuctionDraftPick[]
 
   @@unique([matchId, name])
   @@index([matchId])
@@ -1159,4 +1076,15 @@ model EmailLimit {
   count Int
   expiresAt DateTime
   @@index([expiresAt])
+}
+
+
+model AuctionRoom {
+  matchId Int @id
+  match Match @relation(fields:[matchId], references:[id], onDelete:Cascade)
+  revision Int @default(1)
+  deadline DateTime?
+  state Json
+  presence Json @default("{}")
+  @@index([deadline])
 }

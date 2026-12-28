@@ -3,7 +3,6 @@ import { prisma } from '@/lib/prisma';
 import { notifyWaitlistPromotion } from '@/server/waitlist-notifications';
 import { RANK_FEES, reducedDraftRank } from '@/lib/fee-reduction';
 import { badRequest } from '@/server/api';
-import { balanceDraft } from '@/lib/draft-balance';
 import {
   CUSTOM_FORMAT,
   EIGHT_TEAM_FORMAT,
@@ -272,10 +271,13 @@ export async function endRound(
       throw badRequest('赛事轮次或状态已变化，请刷新后重试');
     if (roundNo === 1 && match.bo === EIGHT_TEAM_FORMAT) {
       const latest = scoreMap(await tx.matchScore.findMany({ where: { matchId, roundNo } }));
-      if (pairs.some(([one, two], index) => {
-        const [s1, s2] = resolveScore(latest, roundNo, one, two, [], new Map());
-        return s1 === s2 || (s1 > s2 ? one : two) !== winners[index];
-      })) throw badRequest('首轮战果已变化，请刷新后重试');
+      if (
+        pairs.some(([one, two], index) => {
+          const [s1, s2] = resolveScore(latest, roundNo, one, two, [], new Map());
+          return s1 === s2 || (s1 > s2 ? one : two) !== winners[index];
+        })
+      )
+        throw badRequest('首轮战果已变化，请刷新后重试');
     }
   };
 
@@ -408,14 +410,21 @@ export async function endRound(
 async function rewardRegularStreamRound(
   tx: Prisma.TransactionClient,
   match: Match,
-  result: { roundNo: number; teamOneId: number; teamTwoId: number; scoreOne: number; scoreTwo: number },
+  result: {
+    roundNo: number;
+    teamOneId: number;
+    teamTwoId: number;
+    scoreOne: number;
+    scoreTwo: number;
+  },
   earlySemifinal: boolean,
 ) {
   const { day, start, end } = streamDay(new Date());
   const date = match.date ?? match.createdAt;
   const { roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = result;
   if (match.status !== 'LIVE' || date < start || date >= end) return;
-  if (!isValidBoScore(boForRound(match.bo, roundNo, match.roundFormats), scoreOne, scoreTwo)) return;
+  if (!isValidBoScore(boForRound(match.bo, roundNo, match.roundFormats), scoreOne, scoreTwo))
+    return;
 
   const participants = await tx.matchSignup.findMany({
     where: {
@@ -434,20 +443,30 @@ async function rewardRegularStreamRound(
       where: { matchId: match.id, roundNo },
       select: { teamOneId: true, teamTwoId: true },
     });
-    const pairs = frozen.length || roundNo !== 1
-      ? frozen.map((row) => [row.teamOneId, row.teamTwoId])
-      : pairTeams(match, await tx.team.findMany({
-          where: activeMatchTeamWhere(match.id),
-          orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-          select: { id: true },
-        }));
-    if (!pairs.some(([one, two]) =>
-      (one === teamOneId && two === teamTwoId) || (one === teamTwoId && two === teamOneId),
-    )) return;
+    const pairs =
+      frozen.length || roundNo !== 1
+        ? frozen.map((row) => [row.teamOneId, row.teamTwoId])
+        : pairTeams(
+            match,
+            await tx.team.findMany({
+              where: activeMatchTeamWhere(match.id),
+              orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+              select: { id: true },
+            }),
+          );
+    if (
+      !pairs.some(
+        ([one, two]) =>
+          (one === teamOneId && two === teamTwoId) || (one === teamTwoId && two === teamOneId),
+      )
+    )
+      return;
   }
   await rewardLiveStreamers(
-    tx, { source: 'REGULAR', matchId: match.id, roundNo, name: match.name },
-    participants.map((member) => member.userId), day,
+    tx,
+    { source: 'REGULAR', matchId: match.id, roundNo, name: match.name },
+    participants.map((member) => member.userId),
+    day,
   );
 }
 
@@ -465,8 +484,15 @@ export async function setScore(input: {
       await tx.$queryRaw`SELECT "id" FROM "Match" WHERE "id" = ${input.matchId} FOR UPDATE`;
       const { matchId, roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = input;
       const match = await tx.match.findUnique({ where: { id: matchId } });
-      if (match?.bo === CUSTOM_FORMAT || match?.bo === EIGHT_TEAM_FORMAT) {
-        if (match.bo === CUSTOM_FORMAT && roundNo > match.roundFormats.length)
+      if (
+        match?.bo === '竞拍模式' ||
+        match?.bo === CUSTOM_FORMAT ||
+        match?.bo === EIGHT_TEAM_FORMAT
+      ) {
+        if (
+          (match.bo === '竞拍模式' || match.bo === CUSTOM_FORMAT) &&
+          roundNo > match.roundFormats.length
+        )
           throw badRequest('轮次超出本场自定义赛程');
         const bo = boForRound(match.bo, roundNo, match.roundFormats);
         if (!isValidBoScore(bo, scoreOne, scoreTwo)) throw badRequest(boScoreHint(bo));
@@ -479,32 +505,53 @@ export async function setScore(input: {
         const firstRound = frozen.filter((row) => row.roundNo === 1);
         const quarterfinals = firstRound.length
           ? firstRound.map(({ teamOneId, teamTwoId }) => [teamOneId, teamTwoId] as const)
-          : pairTeams(match, await tx.team.findMany({
-              where: activeMatchTeamWhere(matchId),
-              orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
-              select: { id: true },
-            }));
+          : pairTeams(
+              match,
+              await tx.team.findMany({
+                where: activeMatchTeamWhere(matchId),
+                orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }],
+                select: { id: true },
+              }),
+            );
         const scores = await tx.matchScore.findMany({ where: { matchId, roundNo: 1 } });
-        const semifinals = match.currentRound > 1
-          ? frozen.filter((row) => row.roundNo === 2)
-          : eightTeamSemifinals(quarterfinals, scores);
+        const semifinals =
+          match.currentRound > 1
+            ? frozen.filter((row) => row.roundNo === 2)
+            : eightTeamSemifinals(quarterfinals, scores);
         if (roundNo === 2) {
           const ready = match.currentRound > 1 || match.status === 'LIVE';
-          if (!ready || !semifinals.some((pair) =>
-            (pair.teamOneId === teamOneId && pair.teamTwoId === teamTwoId) ||
-            (pair.teamOneId === teamTwoId && pair.teamTwoId === teamOneId),
-          )) throw badRequest('该半决赛对阵尚未确定，请刷新后重试');
+          if (
+            !ready ||
+            !semifinals.some(
+              (pair) =>
+                (pair.teamOneId === teamOneId && pair.teamTwoId === teamTwoId) ||
+                (pair.teamOneId === teamTwoId && pair.teamTwoId === teamOneId),
+            )
+          )
+            throw badRequest('该半决赛对阵尚未确定，请刷新后重试');
         } else if (match.status === 'LIVE' || firstRound.length) {
-          if (!quarterfinals.some(([one, two]) =>
-            (one === teamOneId && two === teamTwoId) || (one === teamTwoId && two === teamOneId),
-          )) throw badRequest('该对阵不属于首轮，请刷新后重试');
+          if (
+            !quarterfinals.some(
+              ([one, two]) =>
+                (one === teamOneId && two === teamTwoId) ||
+                (one === teamTwoId && two === teamOneId),
+            )
+          )
+            throw badRequest('该对阵不属于首轮，请刷新后重试');
 
-          const [oldOne, oldTwo] = resolveScore(scoreMap(scores), 1, teamOneId, teamTwoId, [], new Map());
+          const [oldOne, oldTwo] = resolveScore(
+            scoreMap(scores),
+            1,
+            teamOneId,
+            teamTwoId,
+            [],
+            new Map(),
+          );
           const oldWinner = oldOne === oldTwo ? null : oldOne > oldTwo ? teamOneId : teamTwoId;
           const newWinner = scoreOne > scoreTwo ? teamOneId : teamTwoId;
-          const semifinal = oldWinner !== newWinner && semifinals.find(
-            (pair) => pair.teamOneId === oldWinner || pair.teamTwoId === oldWinner,
-          );
+          const semifinal =
+            oldWinner !== newWinner &&
+            semifinals.find((pair) => pair.teamOneId === oldWinner || pair.teamTwoId === oldWinner);
           if (semifinal) {
             const { teamOneId: one, teamTwoId: two } = semifinal;
             const [market, score] = await Promise.all([
@@ -513,9 +560,14 @@ export async function setScore(input: {
                 select: { id: true },
               }),
               tx.matchScore.findFirst({
-                where: { matchId, roundNo: 2, OR: [
-                  { teamOneId: one, teamTwoId: two }, { teamOneId: two, teamTwoId: one },
-                ] },
+                where: {
+                  matchId,
+                  roundNo: 2,
+                  OR: [
+                    { teamOneId: one, teamTwoId: two },
+                    { teamOneId: two, teamTwoId: one },
+                  ],
+                },
                 select: { id: true },
               }),
             ]);
@@ -569,7 +621,8 @@ export async function setScore(input: {
       });
       await settleMarketsForRegularScore(tx, input);
       if (match) {
-        const earlySemifinal = match.bo === EIGHT_TEAM_FORMAT && match.currentRound === 1 && roundNo === 2;
+        const earlySemifinal =
+          match.bo === EIGHT_TEAM_FORMAT && match.currentRound === 1 && roundNo === 2;
         await rewardRegularStreamRound(tx, match, input, earlySemifinal);
       }
     },
@@ -672,9 +725,7 @@ export async function reorderDraftAfterCompletedRound(
     ...(allFull && match.status === 'CREATED' ? { sortOrder: index + 1 } : {}),
   }));
   const write = async (tx: Prisma.TransactionClient) => {
-    await Promise.all(
-      orders.map(({ id, ...data }) => tx.team.update({ where: { id }, data })),
-    );
+    await Promise.all(orders.map(({ id, ...data }) => tx.team.update({ where: { id }, data })));
     if (firstRound)
       await tx.userInventory.updateMany({
         where: {
@@ -746,6 +797,7 @@ export async function createTeam(matchId: number, name: string, actorId?: number
       await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
       const match = await tx.match.findUnique({ where: { id: matchId } });
       if (!match) return { kind: 'match_not_found' as const };
+      if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
       if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
         return { kind: 'match_started' as const };
       const teamCount = await tx.team.count({ where: activeMatchTeamWhere(matchId) });
@@ -776,6 +828,7 @@ export async function createDraftTeams(matchId: number, names: string[], actorId
       Pick<Match, 'status' | 'bo' | 'customTeamCount' | 'captainPosition'>[]
     >`SELECT status, bo, "customTeamCount", "captainPosition" FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
     if (!match) return { kind: 'match_not_found' as const };
+    if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
     if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
       return { kind: 'match_started' as const };
     if (match.captainPosition) throw badRequest('请使用本场队长已设置的队伍');
@@ -833,6 +886,7 @@ export async function deleteTeam(teamId: number, actorId?: number) {
   if (!team) return { kind: 'not_found' as const };
   const match = await prisma.match.findUnique({ where: { id: team.matchId } });
   if (!match) return { kind: 'match_not_found' as const };
+  if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
   if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
     return { kind: 'match_started' as const };
   // 队员移回未分配（外键为 SetNull，这里显式清空位置槽以便前端立即反映）
@@ -871,6 +925,7 @@ export async function deleteTeam(teamId: number, actorId?: number) {
 export async function reorderTeams(matchId: number, teamIds: number[], actorId?: number) {
   const match = await prisma.match.findUnique({ where: { id: matchId } });
   if (!match) return { kind: 'match_not_found' as const };
+  if (match.bo === '竞拍模式') throw badRequest('请在竞拍大屏调整对阵');
   if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
     return { kind: 'match_started' as const };
   const teams = await prisma.team.findMany({
@@ -910,7 +965,6 @@ type AssignSignupInput = {
   actorId?: number;
   /** 大屏当前参与选人的队伍，避免未勾选的空队伍阻止轮次结束。 */
   draftTeamIds?: number[];
-  balancedDraft?: boolean;
 };
 
 export async function assignSignup(input: AssignSignupInput) {
@@ -948,10 +1002,8 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
   });
   if (!sign) return { kind: 'sign_not_found' as const };
   const match = sign.match;
-  if (
-    match.status !== 'CREATED' &&
-    (input.balancedDraft || (await statusStillBlocked(input.actorId, true)))
-  )
+  if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
+  if (match.status !== 'CREATED' && (await statusStillBlocked(input.actorId, true)))
     return { kind: 'match_started' as const };
   const wasUnassigned = sign.teamId === null;
 
@@ -995,8 +1047,6 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
   }
 
   const targetMemberCount = teammates.length;
-  if (input.balancedDraft && sign.teamId !== teamId && targetMemberCount >= 3)
-    throw badRequest('大屏选人 2.0 的最后两个位置请使用智能分配');
   if (sign.teamId !== teamId && targetMemberCount >= POSITIONS.length) {
     return { kind: 'team_full' as const };
   }
@@ -1086,6 +1136,7 @@ async function assignSignupInTransaction(input: AssignSignupInput, tx: Prisma.Tr
 export async function autoAssign(matchId: number, actorId?: number) {
   const match = await prisma.match.findUnique({ where: { id: matchId } });
   if (!match) return { kind: 'match_not_found' as const };
+  if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
   if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
     return { kind: 'match_started' as const };
 
@@ -1211,105 +1262,11 @@ export async function autoAssign(matchId: number, actorId?: number) {
   return { kind: 'ok' as const, assigned };
 }
 
-/** 大屏 2.0：锁定已有阵容，只为选定队伍补齐剩余位置。 */
-export async function autoAssignDraftRemainder(matchId: number, teamIds: number[]) {
-  if (teamIds.length < 2 || new Set(teamIds).size !== teamIds.length)
-    throw badRequest('选人队伍范围无效');
-  return prisma.$transaction(
-    async (tx) => {
-      await tx.$queryRaw`SELECT id FROM "Match" WHERE id = ${matchId} FOR UPDATE`;
-      const match = await tx.match.findUnique({ where: { id: matchId } });
-      if (!match) return { kind: 'match_not_found' as const };
-      if (match.status !== 'CREATED') return { kind: 'match_started' as const };
-      const expected = matchTeamLimit(match.bo, match.customTeamCount);
-      const [teams, signs] = await Promise.all([
-        tx.team.findMany({
-          where: { ...activeMatchTeamWhere(matchId), id: { in: teamIds } },
-          select: { id: true },
-        }),
-        tx.matchSignup.findMany({
-          where: {
-            matchId,
-            isWaitlisted: false,
-            OR: [{ teamId: null }, { teamId: { in: teamIds } }],
-          },
-          include: { user: { include: { profile: { select: { rank: true } } } } },
-        }),
-      ]);
-      if (teams.length !== teamIds.length || (expected && teams.length !== expected))
-        throw badRequest('请先选齐本场赛制要求的队伍');
-      const orders = new Map<number, number>();
-      const lineups = teams.map(({ id }) => {
-        const members = signs.filter((sign) => sign.teamId === id);
-        if (members.length < 3 || !members.some((sign) => sign.isCaptain))
-          throw badRequest('请先为每支队伍选定队长，并完成前两轮手动选人');
-        const occupied = new Set(members.map((sign) => sign.teamPosition));
-        if (
-          occupied.size !== members.length ||
-          [...occupied].some((position) => !isPosition(position))
-        )
-          throw badRequest('已有选手的位置重复或未设置，请先调整阵容');
-        orders.set(id, Math.max(...members.map((sign) => sign.positionOrder)));
-        return {
-          id,
-          fee: members.reduce((sum, sign) => sum + rankFee(signRank(sign)), 0),
-          positions: POSITIONS.filter((position) => !occupied.has(position)),
-        };
-      });
-      if (lineups.every((lineup) => lineup.positions.length === 0))
-        return {
-          kind: 'ok' as const,
-          assigned: 0,
-          feeGap:
-            Math.max(...lineups.map((lineup) => lineup.fee)) -
-            Math.min(...lineups.map((lineup) => lineup.fee)),
-        };
-      await assertCaptainTeamsReady(tx, matchId);
-      const pool = signs.filter(
-        (sign) =>
-          !sign.teamId && (!match.captainPosition || sign.mainPosition !== match.captainPosition),
-      );
-      const plan = balanceDraft(
-        lineups,
-        pool.map((sign) => ({
-          id: sign.id,
-          fee: rankFee(signRank(sign)),
-          main: sign.mainPosition,
-          secondary: sign.subPosition,
-          canSubstitute: sign.canSubstitute,
-        })),
-        match.useFee ? await matchBudget(matchId, tx) : Infinity,
-      );
-      if (!plan)
-        throw badRequest(
-          match.useFee
-            ? '未找到同时满足分路和队伍预算的完整方案，请调整手选阵容或报名分路'
-            : '未找到能补齐全部分路的方案，请调整手选阵容或报名分路',
-        );
-      for (const pick of plan.picks) {
-        const positionOrder = (orders.get(pick.teamId) ?? 0) + 1;
-        orders.set(pick.teamId, positionOrder);
-        await tx.matchSignup.update({
-          where: { id: pick.signId },
-          data: {
-            teamId: pick.teamId,
-            teamPosition: pick.position,
-            positionOrder,
-            isCaptain: false,
-          },
-        });
-      }
-      await reorderDraftAfterCompletedRound(matchId, tx, teamIds);
-      return { kind: 'ok' as const, assigned: plan.picks.length, feeGap: plan.feeGap };
-    },
-    { timeout: 15000 },
-  );
-}
-
 /** Clear all team assignments while keeping the match teams and signups. */
 export async function clearTeamAssignments(matchId: number, actorId?: number) {
   const match = await prisma.match.findUnique({ where: { id: matchId } });
   if (!match) return { kind: 'match_not_found' as const };
+  if (match.bo === '竞拍模式') throw badRequest('请使用竞拍大屏');
   if (await statusStillBlocked(actorId, match.status === 'FINISHED'))
     return { kind: 'already_finished' as const };
   const [score, round, record] = await Promise.all([

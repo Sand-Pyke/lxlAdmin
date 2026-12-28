@@ -50,6 +50,7 @@ export default function Matches() {
   const client = useQueryClient();
   const { message } = App.useApp();
   const [form] = Form.useForm<MatchForm>();
+  const auctionMode = Form.useWatch('bo', form) === '竞拍模式';
   const open = search.get('create') === '1' && can(viewer, 'matches.create');
   useEffect(() => {
     if (open) {
@@ -232,7 +233,11 @@ export default function Matches() {
           <Form.Item name="date" label="排期日期（北京时间，固定 19:30 开赛）">
             <Input type="date" />
           </Form.Item>
-          <Form.Item name="captain_position" label="队长分路">
+          <Form.Item
+            name="captain_position"
+            label={auctionMode ? '竞拍队长分路' : '队长分路'}
+            rules={[{ required: auctionMode, message: '请选择竞拍队长分路' }]}
+          >
             <Select
               options={[
                 { value: '', label: '不限定分路' },
@@ -243,7 +248,12 @@ export default function Matches() {
               ]}
             />
           </Form.Item>
-          <Form.Item name="use_fee" label="启用费用机制" valuePropName="checked">
+          <Form.Item
+            hidden={auctionMode}
+            name="use_fee"
+            label="启用费用机制"
+            valuePropName="checked"
+          >
             <Switch />
           </Form.Item>
         </Form>

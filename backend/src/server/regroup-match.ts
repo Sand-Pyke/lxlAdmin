@@ -32,7 +32,6 @@ export async function regroupMatch(id: number, actor: number, body: Record<strin
         include: {
           teams: { select: { id: true, captainSignupId: true }, orderBy: { id: 'asc' } },
           feeCardUses: { orderBy: { id: 'asc' } },
-          auctionDraft: { select: { id: true } },
           _count: {
             select: {
               rounds: true,
@@ -51,6 +50,7 @@ export async function regroupMatch(id: number, actor: number, body: Record<strin
       if (!base || matches.length !== ids.length) throw badRequest('赛事不存在，请刷新');
       for (const m of matches) {
         if (
+          m.bo === '竞拍模式' ||
           m.type !== 'REGULAR' ||
           m.status !== 'CREATED' ||
           m.currentRound !== 1 ||
@@ -58,7 +58,6 @@ export async function regroupMatch(id: number, actor: number, body: Record<strin
           m.prizeDistributed ||
           m.recordsConfirmed ||
           m.feeCardFirstRoundDone ||
-          m.auctionDraft ||
           Object.values(m._count).some(Boolean) ||
           m.teams.some((t) => !t.captainSignupId)
         )

@@ -1,11 +1,6 @@
 import { Col, Form, Input, Row, Select, Switch } from 'antd';
 import type { FormInstance } from 'antd';
-import {
-  BO_OPTIONS,
-  CUSTOM_FORMAT,
-  CUSTOM_TEAM_COUNTS,
-  ROUND_FORMATS,
-} from '../api/matches';
+import { BO_OPTIONS, CUSTOM_FORMAT, CUSTOM_TEAM_COUNTS, ROUND_FORMATS } from '../api/matches';
 import { USER_RANKS } from '../api/user-actions';
 
 export type MatchFormatValues = {
@@ -55,6 +50,15 @@ export function MatchFormatFields({
         extra={bo === 'BO5' ? '10 人（2 队），一轮决胜，先赢 3 局夺冠。' : undefined}
       >
         <Select
+          onChange={(v) => {
+            if (v === '竞拍模式') {
+              form.setFieldsValue({
+                custom_team_count: 8,
+                captain_position: 'SUP',
+                use_fee: false,
+              });
+            }
+          }}
           virtual={false}
           options={[
             ...(legacyFormat
@@ -67,11 +71,29 @@ export function MatchFormatFields({
                 ]
               : []),
             ...BO_OPTIONS.filter(
-              (value) => (allowCustom || value !== CUSTOM_FORMAT) && (allowBo5 || value !== 'BO5'),
+              (value) =>
+                (showSignupPassword || value !== '竞拍模式') &&
+                (allowCustom || (value !== CUSTOM_FORMAT && value !== '竞拍模式')) &&
+                (allowBo5 || value !== 'BO5'),
             ).map((value) => ({ value, label: value })),
           ]}
         />
       </Form.Item>
+      {bo === '竞拍模式' && (
+        <Form.Item
+          name="custom_team_count"
+          label="竞拍规模"
+          rules={[{ required: true }, { type: 'enum', enum: [6, 8], message: '请选择六队或八队' }]}
+          extra="请指定队长分路。每队 100 金，10 金起拍，单人上限 60 金。全程 BO3，决赛 BO5，禁用费用与道具卡。"
+        >
+          <Select
+            options={[6, 8].map((value) => ({
+              value,
+              label: value + ' 队 · ' + value * 5 + ' 人',
+            }))}
+          />
+        </Form.Item>
+      )}
       {bo === CUSTOM_FORMAT && (
         <>
           <Form.Item name="custom_team_count" label="正式参赛人数" rules={[{ required: true }]}>

@@ -1,19 +1,26 @@
 import { post, request } from './client';
 
 export const SIX_TEAM_FORMAT = '六队模式';
-export const SIX_TEAM_FORMAT_V2 = '六队模式2.0';
 export const EIGHT_TEAM_FORMAT = '八队模式';
 
+export const AUCTION_FORMAT = '竞拍模式';
 export const CUSTOM_FORMAT = '自定义赛事';
-export const BO_OPTIONS = ['BO3', 'BO5', SIX_TEAM_FORMAT, EIGHT_TEAM_FORMAT, CUSTOM_FORMAT];
+export const BO_OPTIONS = [
+  'BO3',
+  'BO5',
+  SIX_TEAM_FORMAT,
+  EIGHT_TEAM_FORMAT,
+  AUCTION_FORMAT,
+  CUSTOM_FORMAT,
+];
 export const CUSTOM_TEAM_COUNTS = [4, 6, 8];
 export const ROUND_FORMATS = ['BO1', 'BO3', 'BO5'];
 
 export function matchTeamLimit(bo: string, customTeamCount = 0): number | null {
-  if (bo === CUSTOM_FORMAT) return customTeamCount || null;
+  if (bo === AUCTION_FORMAT || bo === CUSTOM_FORMAT) return customTeamCount || null;
   if (bo === 'BO5') return 2;
   if (bo === 'BO3') return 4;
-  if (bo === SIX_TEAM_FORMAT || bo === SIX_TEAM_FORMAT_V2) return 6;
+  if (bo === SIX_TEAM_FORMAT) return 6;
   if (bo === EIGHT_TEAM_FORMAT) return 8;
   return null;
 }
@@ -21,9 +28,9 @@ export const MATCH_STATUSES = ['CREATED', 'LIVE', 'FINISHED'] as const;
 
 /** 按赛制和轮次返回本轮 BO；普通 BO 赛制直接原样返回。 */
 export function boForRound(format: string, roundNo: number, roundFormats?: readonly string[]) {
+  if (format === AUCTION_FORMAT) return roundNo === 3 ? 'BO5' : 'BO3';
   if (format === CUSTOM_FORMAT) return roundFormats?.[roundNo - 1] ?? 'BO3';
   if (format === SIX_TEAM_FORMAT) return roundNo === 2 ? 'BO1' : 'BO3';
-  if (format === SIX_TEAM_FORMAT_V2) return roundNo >= 3 ? 'BO5' : 'BO3';
   if (format === EIGHT_TEAM_FORMAT) return roundNo === 2 ? 'BO1' : 'BO3';
   return format;
 }
@@ -69,15 +76,15 @@ export function boScoreHint(bo: string): string {
   return '比分不符合当前赛制';
 }
 
-function roundTitle(roundNo: number, totalRounds: number, format = '', customTeamCount?: number) {
-  if (matchTeamLimit(format, customTeamCount) === 6 && format !== SIX_TEAM_FORMAT_V2) {
+export function roundLabel(
+  roundNo: number,
+  totalRounds: number,
+  format = '',
+  customTeamCount?: number,
+) {
+  if (matchTeamLimit(format, customTeamCount) === 6) {
     if (roundNo === 1) return '六强赛';
     if (roundNo === 2) return '半决赛';
-    if (roundNo === 3) return '决赛';
-  }
-  if (format === SIX_TEAM_FORMAT_V2) {
-    if (roundNo === 1) return '六进四';
-    if (roundNo === 2) return '四进二';
     if (roundNo === 3) return '决赛';
   }
   const fromFinal = totalRounds - roundNo;
@@ -87,17 +94,6 @@ function roundTitle(roundNo: number, totalRounds: number, format = '', customTea
   if (fromFinal === 3) return '八分之一决赛';
   if (fromFinal === 4) return '十六分之一决赛';
   return `第 ${roundNo} 轮`;
-}
-
-export function roundLabel(
-  roundNo: number,
-  totalRounds: number,
-  format = '',
-  customTeamCount?: number,
-) {
-  const title = roundTitle(roundNo, totalRounds, format, customTeamCount);
-  if (format !== SIX_TEAM_FORMAT_V2) return title;
-  return `${roundNo >= 3 ? '第二天' : '第一天'} · ${title}`;
 }
 
 export const PRIZE_PLACE_LABELS: Record<number, string> = {

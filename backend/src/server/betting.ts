@@ -107,15 +107,18 @@ async function regularPairingsByMatch(matchIds: number[], db: Prisma.Transaction
     }
     const currentRound = Math.max(match.currentRound || 1, 1);
     const frozen = rounds.filter((row) => row.matchId === match.id && row.roundNo >= currentRound);
-    const pairings =
-      frozen.length
-        ? frozen.map(({ roundNo, teamOneId, teamTwoId }) => ({ roundNo, teamOneId, teamTwoId }))
-        : pairTeams(match, teamsByMatch.get(match.id) ?? [])
-            .filter((pair): pair is [number, number] => pair[1] !== null)
-            .map(([teamOneId, teamTwoId]) => ({ roundNo: currentRound, teamOneId, teamTwoId }));
+    const pairings = frozen.length
+      ? frozen.map(({ roundNo, teamOneId, teamTwoId }) => ({ roundNo, teamOneId, teamTwoId }))
+      : pairTeams(match, teamsByMatch.get(match.id) ?? [])
+          .filter((pair): pair is [number, number] => pair[1] !== null)
+          .map(([teamOneId, teamTwoId]) => ({ roundNo: currentRound, teamOneId, teamTwoId }));
 
-    if (match.status === 'LIVE' && currentRound === 1 && match.bo === EIGHT_TEAM_FORMAT &&
-        !pairings.some((pair) => pair.roundNo === 2)) {
+    if (
+      match.status === 'LIVE' &&
+      currentRound === 1 &&
+      match.bo === EIGHT_TEAM_FORMAT &&
+      !pairings.some((pair) => pair.roundNo === 2)
+    ) {
       const quarterfinals = pairings
         .filter((pair) => pair.roundNo === 1)
         .map(({ teamOneId, teamTwoId }) => [teamOneId, teamTwoId] as const);
@@ -306,7 +309,7 @@ export async function openMarket(body: Record<string, unknown>) {
           select: { bo: true, roundFormats: true },
         });
         const bo =
-          source.bo === CUSTOM_FORMAT
+          source.bo === '竞拍模式' || source.bo === CUSTOM_FORMAT
             ? boForRound(source.bo, pairing.roundNo, source.roundFormats)
             : source.bo;
         const gameCount = gameCountForBo(bo);
@@ -765,7 +768,10 @@ export async function listOpenableMatches() {
       bo: m.bo,
       pairings: (pairingsByMatch.get(m.id) ?? []).map((pairing) => ({
         roundNo: pairing.roundNo,
-        bo: m.bo === CUSTOM_FORMAT ? boForRound(m.bo, pairing.roundNo, m.roundFormats) : m.bo,
+        bo:
+          m.bo === '竞拍模式' || m.bo === CUSTOM_FORMAT
+            ? boForRound(m.bo, pairing.roundNo, m.roundFormats)
+            : m.bo,
         teamOneId: pairing.teamOneId,
         teamTwoId: pairing.teamTwoId,
         label: `${teamName.get(pairing.teamOneId) ?? '待定'} vs ${teamName.get(pairing.teamTwoId) ?? '待定'}`,

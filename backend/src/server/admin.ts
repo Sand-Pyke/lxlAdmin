@@ -73,6 +73,11 @@ async function requireMatch(matchId: number) {
 
 function matchFormatSettings(bo: string, body: Record<string, unknown>) {
   if (!BO_LIST.includes(bo)) throw badRequest('赛制无效');
+  if (bo === '竞拍模式') {
+    const n = body.custom_team_count;
+    if (n !== 6 && n !== 8) throw badRequest('竞拍请选择六队或八队');
+    return { bo, customTeamCount: n, roundFormats: ['BO3', 'BO3', 'BO5'], allowItemCards: false };
+  }
   if (bo !== CUSTOM_FORMAT)
     return { bo, customTeamCount: 0, roundFormats: [], allowItemCards: true };
 
@@ -160,6 +165,7 @@ export async function createMatch(adminId: number, body: Record<string, unknown>
       : null;
   const round = asText(body.round) || '常规赛';
   const captainPosition = asText(body.captain_position);
+  if (format.bo === '竞拍模式' && !captainPosition) throw badRequest('请选择竞拍队长分路');
   if (captainPosition && !isPosition(captainPosition)) throw badRequest('队长分路不合法');
 
   const nameKey = name.slice(0, 100);
@@ -176,7 +182,12 @@ export async function createMatch(adminId: number, body: Record<string, unknown>
       allowItemCards: format.allowItemCards ?? true,
       signupPasswordHash,
       round: round.slice(0, 40),
-      useFee: body.use_fee === undefined ? true : Boolean(body.use_fee),
+      useFee:
+        format.bo === '竞拍模式'
+          ? false
+          : body.use_fee === undefined
+            ? true
+            : Boolean(body.use_fee),
       captainPosition,
       date: parseMatchDate(body.date),
       playerCount: 0,
@@ -232,6 +243,8 @@ export async function updateMatch(
       body.captain_position === undefined ? match.captainPosition : asText(body.captain_position);
     if (body.captain_position !== undefined && captainPosition && !isPosition(captainPosition))
       throw badRequest('队长分路不合法');
+    if (match.bo === '竞拍模式' && captainPosition !== match.captainPosition)
+      throw badRequest('竞拍赛事创建后不能更换队长分路');
     if (captainPosition !== match.captainPosition) {
       if (
         started ||
@@ -283,6 +296,7 @@ export async function setMatchStatus(matchId: number, status: unknown, actorId: 
     throw badRequest('赛事状态无效');
   }
   const match = await requireMatch(matchId);
+  if (match.bo === '竞拍模式') throw badRequest('请从竞拍大屏开赛，按轮次结束赛事');
   const nextStatus = status as (typeof MATCH_STATUSES)[number];
   if (match.status === nextStatus) return { msg: `赛事状态已设置为 ${status}` };
   await prisma.$transaction(async (tx) => {
@@ -315,6 +329,8 @@ async function updateMatchFormat(
   isCoreAdmin: boolean,
 ) {
   const matchId = match.id;
+  if (match.bo === '竞拍模式' || format.bo === '竞拍模式')
+    throw badRequest('竞拍赛制请在创建赛事时指定');
   const custom = match.bo === CUSTOM_FORMAT || format.bo === CUSTOM_FORMAT;
   const twoTeamBo5 = match.bo === 'BO5' || format.bo === 'BO5';
   if (match.status !== 'CREATED' && (custom || twoTeamBo5 || !isCoreAdmin))
@@ -387,6 +403,7 @@ export async function setMatchFee(matchId: number, useFee: boolean, actorId?: nu
   if (await statusStillBlocked(actorId, match.status !== 'CREATED')) {
     throw badRequest('只有待选人阶段的赛事才能修改选费设置');
   }
+  if (match.bo === '竞拍模式') throw badRequest('竞拍不启用段位费用');
   const updated = await prisma.match.update({ where: { id: matchId }, data: { useFee } });
   return { msg: '已更新选费设置', use_fee: updated.useFee };
 }
@@ -453,6 +470,7 @@ export async function finishMatch(matchId: number, actorId?: number) {
 
 export async function finishPick(matchId: number, actorId?: number) {
   const match = await requireMatch(matchId);
+  if (match.bo === '竞拍模式') throw badRequest('请通过竞拍大屏管理阵容');
   if (await statusStillBlocked(actorId, match.status !== 'CREATED'))
     throw badRequest('只有待选人阶段的赛事才能开赛');
   // 六队 / 八队模式必须先把队伍和首发凑齐，否则赛程无法按轮次推进。
@@ -516,6 +534,7 @@ export async function finishPick(matchId: number, actorId?: number) {
 /** Discard a pick draft while retaining the match signups. */
 export async function discardPickDraft(matchId: number, actorId?: number) {
   const match = await requireMatch(matchId);
+  if (match.bo === '竞拍模式') throw badRequest('请通过竞拍大屏管理阵容');
   if (await statusStillBlocked(actorId, match.status === 'FINISHED'))
     throw badRequest('已结束赛事不能清空选人草稿');
   if (match.status === 'LIVE') {
@@ -667,10 +686,12 @@ export async function loadTeamsBoard(matchId: number) {
   const scores = scoreMap(match.scores);
   const boardPair = (round: number, teamOneId: number, teamTwoId: number) => {
     const [scoreOne, scoreTwo] = resolveScore(scores, round, teamOneId, teamTwoId, [], new Map());
-    const hasScore = match.scores.some((score) => score.roundNo === round && (
-      (score.teamOneId === teamOneId && score.teamTwoId === teamTwoId) ||
-      (score.teamOneId === teamTwoId && score.teamTwoId === teamOneId)
-    ));
+    const hasScore = match.scores.some(
+      (score) =>
+        score.roundNo === round &&
+        ((score.teamOneId === teamOneId && score.teamTwoId === teamTwoId) ||
+          (score.teamOneId === teamTwoId && score.teamTwoId === teamOneId)),
+    );
     return {
       team_one: teamOneId,
       team_two: teamTwoId,
@@ -680,10 +701,13 @@ export async function loadTeamsBoard(matchId: number) {
     };
   };
   const round_pairs = roundPairs.map(([one, two]) => boardPair(roundNo, one, two));
-  const early_semifinal_pairs = match.status === 'LIVE' && roundNo === 1 && match.bo === EIGHT_TEAM_FORMAT
-    ? eightTeamSemifinals(roundPairs, match.scores.filter((score) => score.roundNo === 1))
-        .map(({ teamOneId, teamTwoId }) => boardPair(2, teamOneId, teamTwoId))
-    : [];
+  const early_semifinal_pairs =
+    match.status === 'LIVE' && roundNo === 1 && match.bo === EIGHT_TEAM_FORMAT
+      ? eightTeamSemifinals(
+          roundPairs,
+          match.scores.filter((score) => score.roundNo === 1),
+        ).map(({ teamOneId, teamTwoId }) => boardPair(2, teamOneId, teamTwoId))
+      : [];
   const has_score = round_pairs.length > 0 && round_pairs.every((pair) => pair.has_score);
 
   const all_round_pairs = allFrozenRounds.map((row) => ({
@@ -1103,7 +1127,9 @@ export async function resetUserPassword(userId: number, actorId: number, unbindE
     await tx.emailChallenge.deleteMany({ where: { userId } });
     if (unbindEmail) await tx.recoveryEmail.deleteMany({ where: { userId } });
   });
-  return { msg: `已将 ${target.username} 的密码重置为 ${RESET_PASSWORD}${unbindEmail ? '，已解除邮箱绑定' : ''}` };
+  return {
+    msg: `已将 ${target.username} 的密码重置为 ${RESET_PASSWORD}${unbindEmail ? '，已解除邮箱绑定' : ''}`,
+  };
 }
 
 /**
@@ -1235,6 +1261,7 @@ export async function changeSignupPosition(signupId: number, mainPosition: unkno
   assertSignupPayload(mainPosition);
   const target = String(mainPosition);
   if (target === signup.mainPosition) return { msg: '报名位置未变化' };
+  if (signup.match.bo === '竞拍模式') throw badRequest('竞拍选手请重新报名更换位置');
   if (signup.feeCardInventoryId && target !== signup.match.captainPosition)
     throw badRequest('该报名已使用降费卡，不能改为非队长分路；取消报名不会退卡');
   if (signup.teamId && signup.match.captainPosition)

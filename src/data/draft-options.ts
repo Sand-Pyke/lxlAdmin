@@ -68,8 +68,6 @@ export const RANK_ICON: Record<string, string> = {
 export const rankIcon = (rank: string | null | undefined) => RANK_ICON[(rank ?? '').trim()] ?? '';
 
 export const SIX_TEAM_FORMAT = '六队模式';
-/** 六队模式2.0：6 队单败淘汰，分两天进行，第一天 6进4 与 4进2（BO3），第二天决赛（BO5）。 */
-export const SIX_TEAM_FORMAT_V2 = '六队模式2.0';
 /** 八队模式：8 队单败淘汰，第一天 8进4 与 4进2（BO3），第二天决赛（BO5）。 */
 export const EIGHT_TEAM_FORMAT = '八队模式';
 /** 八队模式2.0：8 队单败淘汰，一天打完，四分之一决赛 BO3、半决赛 BO1、决赛 BO3。 */
@@ -79,7 +77,6 @@ export const BO_OPTIONS = [
   'BO3',
   'BO5',
   SIX_TEAM_FORMAT,
-  SIX_TEAM_FORMAT_V2,
   EIGHT_TEAM_FORMAT,
   EIGHT_TEAM_FORMAT_V2,
 ];
@@ -87,8 +84,6 @@ export const BO_OPTIONS = [
 /** 按赛制和轮次返回本轮 BO；普通 BO 赛制直接原样返回。 */
 export function boForRound(format: string, roundNo: number) {
   if (format === SIX_TEAM_FORMAT) return roundNo === 2 ? 'BO1' : 'BO3';
-  // 六队模式2.0：第一天两轮 BO3，第二天决赛 BO5。
-  if (format === SIX_TEAM_FORMAT_V2) return roundNo >= 3 ? 'BO5' : 'BO3';
   // 八队模式：前两轮 BO3，决赛 BO5。
   if (format === EIGHT_TEAM_FORMAT) return roundNo >= 3 ? 'BO5' : 'BO3';
   // 八队模式2.0：四分之一决赛 BO3、半决赛 BO1、决赛 BO3。

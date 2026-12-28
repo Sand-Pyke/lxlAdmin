@@ -1,5 +1,5 @@
 import { Alert, App, Button, Card, Col, Modal, Row, Space, Tag, Result } from 'antd';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { post, request } from '../api/client';
 import type { DraftData } from '../components/draft/big-screen-draft';
@@ -11,8 +11,6 @@ import { useState } from 'react';
 
 export default function DraftLineup() {
   const { id = '' } = useParams();
-  const [search] = useSearchParams();
-  const balancedDraft = search.get('mode') === '2';
   const viewer = useViewer();
   const client = useQueryClient();
   const { message } = App.useApp();
@@ -38,6 +36,7 @@ export default function DraftLineup() {
     (a, b) => a.sort_order - b.sort_order || a.id - b.id,
   );
   const ready = teams.length >= 2 && teams.every((team) => team.player_count === 5);
+  const auction = query.data?.board.match.bo === '竞拍模式';
   const created = query.data?.board.match.status === 'CREATED';
   if (!can(viewer, 'draft.view')) return <Result status="403" title="没有对阵查看权限" />;
   if (!valid) return <Result status="404" title="赛事编号无效" />;
@@ -52,11 +51,11 @@ export default function DraftLineup() {
               <Button>返回赛事管理</Button>
             </Link>
             {created && can(viewer, 'draft.control') && (
-              <Link to={`/draft/${id}${balancedDraft ? '/v2' : ''}`}>
-                <Button>继续大屏选人</Button>
+              <Link to={auction ? '/auction/' + id : `/draft/${id}`}>
+                <Button>{auction ? '进入竞拍模式' : '继续大屏选人'}</Button>
               </Link>
             )}
-            {created && can(viewer, 'draft.finish') && (
+            {created && !auction && can(viewer, 'draft.finish') && (
               <Button type="primary" disabled={!ready} onClick={() => setConfirm(true)}>
                 结束选人并开赛
               </Button>
