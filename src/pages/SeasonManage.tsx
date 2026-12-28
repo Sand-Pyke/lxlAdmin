@@ -26,7 +26,7 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { post } from '../api/client';
-import { PRIZE_PLACE_LABELS, prizePoolFromJson } from '../api/matches';
+import { isValidBoScore, PRIZE_PLACE_LABELS, prizePoolFromJson } from '../api/matches';
 import {
   fetchSeasonBoard,
   formatScheduleTime,
@@ -162,7 +162,14 @@ export default function SeasonManage() {
 
   const playoffMatches = (board?.matches ?? []).filter((match) => match.phase === 'PLAYOFF');
   const semifinals = playoffMatches.filter((match) => match.stage === 'SEMIFINAL');
-  const hasFinal = playoffMatches.some((match) => match.stage === 'FINAL');
+  const final = playoffMatches.find((match) => match.stage === 'FINAL');
+  const hasFinal = Boolean(final);
+  const canFinish =
+    final?.status === 'FINISHED' &&
+    final.team_one &&
+    final.team_two &&
+    isValidBoScore(final.bo, final.score_one, final.score_two);
+  const firstWon = final && final.score_one > final.score_two;
   const semifinalsDone = semifinals.length > 0 && semifinals.every((m) => m.status === 'FINISHED');
   const nirvanaSemifinals = playoffMatches.filter((match) => match.stage === 'NIRVANA_SEMIFINAL');
   const nirvanaSemifinalsDone =
@@ -447,6 +454,74 @@ export default function SeasonManage() {
                       </Button>
                     </Popconfirm>
                   ) : null}
+                  {isCoreAdmin &&
+                    board.season.status === 'PLAYOFFS' &&
+                    (canFinish && final ? (
+                      <Popconfirm
+                        title="确认结束赛事？"
+                        description={
+                          <Space direction="vertical" size={4}>
+                            <span>
+                              决赛 · {final.team_one?.name} {final.score_one} : {final.score_two}{' '}
+                              {final.team_two?.name}
+                            </span>
+                            <strong>
+                              冠军 · {firstWon ? final.team_one?.name : final.team_two?.name}
+                            </strong>
+                            <span>
+                              亚军 · {firstWon ? final.team_two?.name : final.team_one?.name}
+                            </span>
+                            {prizePlaces.map((place) => (
+                              <span key={place}>
+                                {PRIZE_PLACE_LABELS[place]} · 每人 {prizePool[place]} 冠军币
+                              </span>
+                            ))}
+                            <span>
+                              {board.season.prize_distributed
+                                ? '奖励已发放，不会重复发放。'
+                                : prizePlaces.length
+                                  ? '确认后将结算名次并发放奖励。'
+                                  : '未设置奖励，仅结算名次。'}
+                            </span>
+                          </Space>
+                        }
+                        okText="确认结束"
+                        cancelText="取消"
+                        onConfirm={() =>
+                          run.mutate({
+                            url: '/api/admin/season/finish',
+                            body: {
+                              seasonId,
+                              finalId: final.id,
+                              winnerId: firstWon ? final.team_one_id : final.team_two_id,
+                              runnerUpId: firstWon ? final.team_two_id : final.team_one_id,
+                              scoreOne: final.score_one,
+                              scoreTwo: final.score_two,
+                              prizePoolJson: board.season.prize_pool_json,
+                            },
+                            fallback: '赛事已结束',
+                          })
+                        }
+                      >
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<TrophyOutlined />}
+                          loading={run.isPending}
+                        >
+                          结束赛事
+                        </Button>
+                      </Popconfirm>
+                    ) : (
+                      <Space size={6}>
+                        <Button size="small" disabled icon={<TrophyOutlined />}>
+                          结束赛事
+                        </Button>
+                        <Typography.Text type="secondary">
+                          {hasFinal ? '请先录入有效的决赛比分' : '请先生成决赛'}
+                        </Typography.Text>
+                      </Space>
+                    ))}
                   {board.season.status === 'POINTS' && legacyPointsReady ? (
                     <Button
                       size="small"

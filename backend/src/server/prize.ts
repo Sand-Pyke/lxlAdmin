@@ -170,7 +170,15 @@ export async function distributeMatchPrizes(matchId: number) {
 
 /** 战队赛发放冠军池（幂等）：按 finalRank → 名次档给每位队员发对应金额。 */
 export async function distributeSeasonPrizes(seasonId: number) {
-  const season = await prisma.teamSeason.findUnique({
+  return prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT id FROM "TeamSeason" WHERE id = ${seasonId} FOR UPDATE`;
+    return distributeLockedSeasonPrizes(tx, seasonId);
+  });
+}
+
+/** 调用方须在当前事务内持有赛季行锁。 */
+export async function distributeLockedSeasonPrizes(tx: Prisma.TransactionClient, seasonId: number) {
+  const season = await tx.teamSeason.findUnique({
     where: { id: seasonId },
     select: { id: true, name: true, prizePoolJson: true, prizeDistributed: true },
   });
@@ -178,11 +186,11 @@ export async function distributeSeasonPrizes(seasonId: number) {
   const pool = prizePoolFromJson(season.prizePoolJson);
   if (!Object.values(pool).some((amount) => amount > 0)) return { distributed: 0 };
 
-  const teams = await prisma.teamSeasonTeam.findMany({
+  const teams = await tx.teamSeasonTeam.findMany({
     where: { seasonId },
     select: { id: true, finalRank: true },
   });
-  const members = await prisma.teamSeasonMember.findMany({
+  const members = await tx.teamSeasonMember.findMany({
     where: { teamId: { in: teams.map((team) => team.id) } },
     select: { userId: true, teamId: true },
   });
@@ -200,15 +208,7 @@ export async function distributeSeasonPrizes(seasonId: number) {
   }
   if (recipients.length === 0) return { distributed: 0 };
 
-  return prisma.$transaction(async (tx) => {
-    await tx.$queryRaw`SELECT id FROM "TeamSeason" WHERE id = ${seasonId} FOR UPDATE`;
-    const current = await tx.teamSeason.findUnique({
-      where: { id: seasonId },
-      select: { prizeDistributed: true },
-    });
-    if (!current || current.prizeDistributed) return { distributed: 0 };
-    await awardPrizes(tx, season, recipients, '战队');
-    await tx.teamSeason.update({ where: { id: seasonId }, data: { prizeDistributed: true } });
-    return { distributed: recipients.length };
-  });
+  await awardPrizes(tx, season, recipients, '战队');
+  await tx.teamSeason.update({ where: { id: seasonId }, data: { prizeDistributed: true } });
+  return { distributed: recipients.length };
 }

@@ -1582,6 +1582,14 @@ try {
     assert.equal(finals[0].bo, 'BO5');
     assert.deepEqual(new Set([finals[0].teamOneId, finals[0].teamTwoId]),
       new Set(semis.map((m) => m.team_two_id)));
+    const finish = (body, cookie = cookies.core) => post('/api/admin/season/finish', cookie, body);
+    const confirmation = {
+      seasonId, finalId: finals[0].id, winnerId: finals[0].teamTwoId,
+      runnerUpId: finals[0].teamOneId, scoreOne: 0, scoreTwo: 3,
+      prizePoolJson: (await db.teamSeason.findUniqueOrThrow({ where: { id: seasonId } })).prizePoolJson,
+    };
+    await assert.rejects(() => finish(confirmation, cookies.admin));
+    await assert.rejects(() => finish(confirmation), /决赛比分/);
     await record(finals[0]);
     const result = await db.teamSeason.findUniqueOrThrow({
       where: { id: seasonId }, include: { teams: { orderBy: { finalRank: 'asc' } } },
@@ -1589,7 +1597,26 @@ try {
     assert.equal(result.status, 'FINISHED');
     assert.deepEqual(result.teams.map(t => t.finalRank), [1, 2, 3, 4, 5]);
     assert.equal(result.teams[0].id, finals[0].teamTwoId);
-    console.log('PASS round-robin playoffs end with one BO5 final');
+    await assert.rejects(() => finish(confirmation), /赛事已结束/);
+    confirmation.prizePoolJson = '{"1":100,"2":50}';
+    const reopen = () => db.teamSeason.update({
+      where: { id: seasonId },
+      data: { status: 'PLAYOFFS', prizePoolJson: confirmation.prizePoolJson },
+    });
+    await reopen();
+    await assert.rejects(() => finish({ ...confirmation, winnerId: 0 }), /战果已变更/);
+    await assert.rejects(() => finish({ ...confirmation, prizePoolJson: 'changed' }), /奖励已变更/);
+    const attempts = await Promise.allSettled([finish(confirmation), finish(confirmation)]);
+    assert.equal(attempts.filter(r => r.status === 'fulfilled').length, 1);
+    assert.equal((await db.teamSeason.findUniqueOrThrow({ where: { id: seasonId } })).status, 'FINISHED');
+    const grants = () => db.userNotification.count({
+      where: { type: 'PRIZE_GRANT', content: { contains: groupSeason.name } },
+    });
+    assert.equal(await grants(), 10);
+    await reopen();
+    await finish(confirmation);
+    assert.equal(await grants(), 10);
+    console.log('PASS round-robin playoffs end with one BO5 final and support manual recovery without duplicate prizes');
   }
   {
     const swiss = await post('/api/admin/season/create', cookies.core, {

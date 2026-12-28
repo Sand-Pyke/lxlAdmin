@@ -12,7 +12,7 @@ import { imageContentType, putUploadedImage } from '@/server/uploads';
 import { rankFee } from '@/server/roster';
 import { settleMarketsForSeasonScore } from '@/server/market-settlement';
 import { rewardSeasonStreamRound } from '@/server/stream-rewards';
-import { distributeSeasonPrizes } from '@/server/prize';
+import { distributeLockedSeasonPrizes, distributeSeasonPrizes } from '@/server/prize';
 import { activeTitleMap } from '@/server/records';
 import { activeNameplatesForUsers } from '@/server/nameplates';
 import { seasonTeamRankError, type SeasonTeamRankLimits } from '@/lib/season-team-ranks';
@@ -1877,25 +1877,48 @@ async function finalRankOrder(
   return ranked;
 }
 
-async function completeSeasonPodium(seasonId: number) {
+export async function completeSeasonPodium(seasonId: number, confirmation?: Record<string, unknown>) {
   const champion = await withSeasonTeamLock(seasonId, async (tx) => {
+    if (confirmation) {
+      const season = await tx.teamSeason.findUnique({ where: { id: seasonId } });
+      if (!season) throw notFound('赛季不存在');
+      if (season.status === 'FINISHED') throw badRequest('赛事已结束，请刷新页面');
+      if (season.status !== 'PLAYOFFS') throw badRequest('仅淘汰赛阶段可以结束赛事');
+      if (season.prizePoolJson !== confirmation.prizePoolJson) {
+        throw badRequest('奖励已变更，请刷新后重新确认');
+      }
+      await tx.$queryRaw`SELECT id FROM "TeamSeasonMatch" WHERE "seasonId" = ${seasonId} AND stage = 'FINAL' FOR UPDATE`;
+    }
     const final = await tx.teamSeasonMatch.findFirst({
       where: { seasonId, phase: 'PLAYOFF', stage: 'FINAL', status: 'FINISHED' },
     });
-    if (!final) return null;
+    if (!final && !confirmation) return null;
+    if (!final || !isValidBoScore(final.bo, final.scoreOne, final.scoreTwo)) {
+      throw badRequest('请先录入有效的决赛比分');
+    }
     const [winner, runnerup] =
       final.scoreOne > final.scoreTwo
         ? [final.teamOneId, final.teamTwoId]
         : [final.teamTwoId, final.teamOneId];
+    if (confirmation && (
+      confirmation.finalId !== final.id ||
+      confirmation.winnerId !== winner ||
+      confirmation.runnerUpId !== runnerup ||
+      confirmation.scoreOne !== final.scoreOne ||
+      confirmation.scoreTwo !== final.scoreTwo
+    )) {
+      throw badRequest('决赛战果已变更，请刷新后重新确认');
+    }
     const order = await finalRankOrder(seasonId, winner, runnerup, tx);
     for (const [index, teamId] of order.entries()) {
       await tx.teamSeasonTeam.update({ where: { id: teamId }, data: { finalRank: index + 1 } });
     }
     await tx.teamSeason.update({ where: { id: seasonId }, data: { status: 'FINISHED' } });
+    if (confirmation) await distributeLockedSeasonPrizes(tx, seasonId);
     return winner;
   });
   if (champion === null) return { msg: '战果已录入，等待决赛结束' };
-  await distributeSeasonPrizes(seasonId).catch(() => undefined);
+  if (!confirmation) await distributeSeasonPrizes(seasonId).catch(() => undefined);
   return { msg: '淘汰赛已结束，最终名次已更新', champion_team_id: champion };
 }
 
