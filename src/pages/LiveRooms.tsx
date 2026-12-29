@@ -10,6 +10,7 @@ import {
   Select,
   Space,
   Table,
+  Tabs,
   Tag,
   Typography,
 } from 'antd';
@@ -35,6 +36,29 @@ const modeOptions = [
 ];
 
 export default function LiveRooms() {
+  const [tab, setTab] = useState('rooms');
+  return (
+    <>
+      <Typography.Title level={2} style={{ margin: 0 }}>
+        直播管理
+      </Typography.Title>
+      <Tabs
+        activeKey={tab}
+        onChange={setTab}
+        items={[
+          { key: 'rooms', label: '直播间列表', children: <RoomList active={tab === 'rooms'} /> },
+          {
+            key: 'rewards',
+            label: '直播奖励记录',
+            children: <LiveRewardHistory active={tab === 'rewards'} />,
+          },
+        ]}
+      />
+    </>
+  );
+}
+
+function RoomList({ active }: { active: boolean }) {
   const [form] = Form.useForm<RoomForm>();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState<Room | null>(null);
@@ -44,6 +68,7 @@ export default function LiveRooms() {
   const { message } = App.useApp();
   const rooms = useQuery({
     queryKey: ['live-rooms'],
+    enabled: active,
     queryFn: ({ signal }) => request<{ rooms: Room[] }>(roomPath, { signal }),
     refetchInterval: 15000,
   });
@@ -85,10 +110,7 @@ export default function LiveRooms() {
   }
 
   return (
-    <Space orientation="vertical" size={16} style={{ width: '100%' }}>
-      <Typography.Title level={2} style={{ margin: 0 }}>
-        直播管理
-      </Typography.Title>
+    <>
       <Card
         extra={
           <Button type="primary" onClick={() => openForm(null)}>
@@ -159,7 +181,6 @@ export default function LiveRooms() {
           ]}
         />
       </Card>
-      <LiveRewardHistory />
       <Modal
         title={editing ? '编辑直播链接' : '添加直播间'}
         open={open}
@@ -210,6 +231,6 @@ export default function LiveRooms() {
           </Form.Item>
         </Form>
       </Modal>
-    </Space>
+    </>
   );
 }

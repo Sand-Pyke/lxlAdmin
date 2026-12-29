@@ -31,7 +31,7 @@ const beijingTime = new Intl.DateTimeFormat('zh-CN', {
   hour12: false,
 });
 
-export default function LiveRewardHistory() {
+export default function LiveRewardHistory({ active }: { active: boolean }) {
   const [filter, setFilter] = useState({ search: '', source: '', start: '', end: '' });
   const [page, setPage] = useState(1);
   function update(values: Partial<typeof filter>) {
@@ -40,6 +40,7 @@ export default function LiveRewardHistory() {
   }
   const history = useQuery({
     queryKey: ['live-rewards', filter, page],
+    enabled: active,
     queryFn: ({ signal }) => {
       const query = new URLSearchParams({ ...filter, page: String(page) });
       return request<History>(`/api/admin/live-rooms/rewards?${query}`, { signal });
@@ -48,14 +49,7 @@ export default function LiveRewardHistory() {
   });
   const { data } = history;
   return (
-    <Card
-      title="直播奖励记录"
-      extra={
-        <Button loading={history.isFetching} onClick={() => void history.refetch()}>
-          刷新记录
-        </Button>
-      }
-    >
+    <Card>
       <Space wrap style={{ marginBottom: 16 }}>
         <Input.Search
           aria-label="搜索直播奖励"
@@ -80,6 +74,9 @@ export default function LiveRewardHistory() {
           placeholder={['发放开始日期', '发放结束日期']}
           onChange={(_, [start, end]) => update({ start, end })}
         />
+        <Button loading={history.isFetching} onClick={() => void history.refetch()}>
+          刷新记录
+        </Button>
       </Space>
       {history.error && <QueryError error={history.error} retry={history.refetch} />}
       {data && (
