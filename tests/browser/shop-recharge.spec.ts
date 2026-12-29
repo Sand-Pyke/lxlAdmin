@@ -297,3 +297,32 @@ test('mobile product editor fits the viewport', async ({ page }) => {
     animations: 'disabled',
   });
 });
+
+test('内置卡片背景显示中文分类并能保存价格', async ({ page }) => {
+  const item = {
+    id: 8773, category: 'CARD_BACKGROUND', name: '金顶破晓', icon: '', description: '静态',
+    price: 150, enabled: true, stock: null, durationDays: null,
+    eligibleMinUserId: null, eligibleMaxUserId: null, effectType: 'DECORATION',
+    effectJson: '{"type":"card_background","value":"summit"}',
+  };
+  let update: Record<string, unknown> = {};
+  await page.route('**/api/admin/shop', route => route.fulfill({ json: { items: [item] } }));
+  await page.route('**/api/admin/shop/8773', async route => {
+    update = route.request().postDataJSON();
+    Object.assign(item, update);
+    await route.fulfill({ json: { msg: '已保存' } });
+  });
+  await login(page);
+  const row = page.getByRole('row').filter({ hasText: '金顶破晓' });
+  await expect(row).toContainText('卡片背景');
+  await row.getByRole('button', { name: '编辑', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText('卡片背景');
+  await expect(dialog.getByLabel('商品分类', { exact: true })).toBeDisabled();
+  await dialog.getByLabel('价格（冠军币）', { exact: true }).fill('180');
+  await dialog.getByRole('button', { name: '保存商品', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await expect(row).toContainText('180 冠军币');
+  for (const key of ['category', 'icon', 'effectValue', 'effectJson'])
+    expect(update).not.toHaveProperty(key);
+});

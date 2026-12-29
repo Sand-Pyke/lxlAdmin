@@ -70,6 +70,7 @@ const labels: Record<string, string> = {
   THEME: '主题',
   ITEM_CARD: '道具卡',
   NAMEPLATE: '铭牌',
+  CARD_BACKGROUND: '卡片背景',
   CAREER_BACKGROUND: '生涯背景',
 };
 export const label = (value?: string | null) => (value ? labels[value] || value : '未设置');

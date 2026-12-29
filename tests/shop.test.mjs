@@ -179,3 +179,20 @@ test('font products round-trip a catalog key without accepting arbitrary font va
     /请选择字体/,
   );
 });
+
+test('内置卡片背景允许改价和库存，不覆盖佩戴效果或创建空样式', () => {
+  for (const value of ['summit', 'aurora']) {
+    const item = {
+      ...shopFormValues(), category: 'CARD_BACKGROUND', name: '金顶破晓', price: 150,
+      effectJson: JSON.stringify({ type: 'card_background', value }),
+    };
+    const form = shopFormValues(item);
+    const update = shopPayload({ ...form, price: 180, stock: 5, enabled: false }, item);
+    assert.equal(update.price, 180);
+    assert.equal(update.stock, 5);
+    assert.equal(update.enabled, false);
+    for (const key of ['category', 'icon', 'effectValue', 'effectJson', 'effectType', 'groupCode'])
+      assert.equal(Object.hasOwn(update, key), false);
+    assert.throws(() => shopPayload(form), /有效商品分类/);
+  }
+});

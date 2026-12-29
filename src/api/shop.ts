@@ -11,6 +11,7 @@ export const SHOP_CATEGORIES = [
   { value: 'TITLE', label: '称号' },
   { value: 'NAMEPLATE', label: '铭牌' },
   { value: 'BACKGROUND', label: '背景' },
+  { value: 'CARD_BACKGROUND', label: '卡片背景', builtInOnly: true },
   { value: 'CAREER_BACKGROUND', label: '生涯背景' },
   { value: 'FONT', label: '字体' },
   { value: 'ITEM_CARD', label: '道具卡' },
@@ -120,7 +121,7 @@ function nullableInteger(value: number | null | undefined, min: number, name: st
 export function shopPayload(values: ShopForm, editing?: ShopItem) {
   const category = editing?.category || values.category;
   if (
-    !SHOP_CATEGORIES.some((item) => item.value === category) &&
+    !SHOP_CATEGORIES.some((item) => item.value === category && (editing || !item.builtInOnly)) &&
     !(editing && category === 'THEME')
   )
     throw new Error('请选择有效商品分类');
@@ -145,6 +146,7 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
   };
   // Never send code/effectType/effectJson/groupCode or change a live item's category.
   if (!editing) body.category = category;
+  if (category === 'CARD_BACKGROUND') delete body.icon;
   if (editing) {
     body.stock = nullableInteger(values.stock, 0, '库存');
     body.enabled = values.enabled;

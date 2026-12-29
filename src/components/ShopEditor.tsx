@@ -121,6 +121,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const busy = save.isPending || upload.isPending;
   const frameTemplate = SHOP_AVATAR_FRAME_PRESETS.find((preset) => preset.value === frame);
   const customImage =
+    category !== 'CARD_BACKGROUND' &&
     category !== 'CAREER_BACKGROUND' &&
     (category === 'BACKGROUND'
       ? !dynamic
@@ -190,7 +191,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                 virtual={false}
                 disabled={Boolean(item)}
                 options={[
-                  ...SHOP_CATEGORIES,
+                  ...SHOP_CATEGORIES.filter((entry) => !entry.builtInOnly || item?.category === entry.value),
                   ...(item?.category === 'THEME'
                     ? [{ value: 'THEME', label: '主题（历史商品）' }]
                     : []),
@@ -430,7 +431,9 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
           className={`shop-preview ${category === 'NAMEPLATE' || category === 'CAREER_BACKGROUND' ? 'shop-preview-wide' : ''}`}
           aria-label="商品预览"
         >
-          {font ? (
+          {category === 'CARD_BACKGROUND' ? (
+            <span>选手卡片使用内置背景，保存后保留原样式。</span>
+          ) : font ? (
             <span style={{ fontFamily: font.family, fontSize: 22 }}>峡谷冠军联赛 · LXL 123</span>
           ) : category === 'AVATAR_FRAME' && frameTemplate ? (
             <div className="shop-preview-avatar-frame">
