@@ -16,7 +16,7 @@ import { statusStillBlocked } from '@/server/permissions';
 import { awardHeroProtectionCard } from '@/server/hero-protection';
 import { settleMarketsForRegularScore } from '@/server/market-settlement';
 import { rewardLiveStreamers } from '@/server/stream-rewards';
-import { streamDay } from '@/server/live-streams';
+import { streamWindow } from '@/server/live-streams';
 import { distributeMatchPrizes } from '@/server/prize';
 import {
   activeMatchTeamWhere,
@@ -419,7 +419,8 @@ async function rewardRegularStreamRound(
   },
   earlySemifinal: boolean,
 ) {
-  const { day, start, end } = streamDay(new Date());
+  const now = new Date();
+  const { start, end } = streamWindow(now);
   const date = match.date ?? match.createdAt;
   const { roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = result;
   if (match.status !== 'LIVE' || date < start || date >= end) return;
@@ -466,7 +467,8 @@ async function rewardRegularStreamRound(
     tx,
     { source: 'REGULAR', matchId: match.id, roundNo, name: match.name },
     participants.map((member) => member.userId),
-    day,
+    date,
+    now,
   );
 }
 

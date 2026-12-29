@@ -3,26 +3,32 @@ import { applyLedger } from '@/server/points';
 import {
   seasonStreamPlayers,
   streamDay,
+  streamWindow,
   streamRoomStatus,
   streamSeasonLineup,
 } from '@/server/live-streams';
 
-const STREAM_REWARD = 200;
+const STREAM_REWARD = 100;
 
 export async function rewardLiveStreamers(
   tx: Prisma.TransactionClient,
   entry: { source: LiveStreamSource; matchId: number; roundNo: number; name: string },
   participants: number[],
-  day: string,
+  scheduledAt: Date,
+  now: Date,
 ) {
   if (!participants.length) return;
   const rooms = await tx.liveStreamRoom.findMany({
     where: { userId: { in: participants }, user: { status: 'APPROVED' } },
     select: { userId: true, mode: true, manualDay: true },
   });
+  const day = streamDay(now).day;
+  const matchDay = streamDay(scheduledAt).day;
   const streamers = [
     ...new Set(
-      rooms.filter((room) => streamRoomStatus(room, day, true).live).map((room) => room.userId),
+      rooms
+        .filter((room) => streamRoomStatus(room, room.manualDay === day ? day : matchDay, true).live)
+        .map((room) => room.userId),
     ),
   ].sort((one, two) => one - two);
   if (!streamers.length) return;
@@ -55,7 +61,7 @@ export async function rewardSeasonStreamRound(
   matchId: number,
   now = new Date(),
 ) {
-  const { day, start, end } = streamDay(now);
+  const { start, end } = streamWindow(now);
   const match = await tx.teamSeasonMatch.findFirst({
     where: {
       id: matchId,
@@ -63,7 +69,7 @@ export async function rewardSeasonStreamRound(
       status: { in: ['LIVE', 'CREATED'] },
       season: { status: { in: ['POINTS', 'SWISS', 'PLAYOFFS'] } },
     },
-    select: { ...streamSeasonLineup, roundNo: true, season: { select: { name: true } } },
+    select: { ...streamSeasonLineup, scheduledAt: true, roundNo: true, season: { select: { name: true } } },
   });
   if (!match) return;
   await rewardLiveStreamers(
@@ -75,6 +81,7 @@ export async function rewardSeasonStreamRound(
       name: match.season.name,
     },
     seasonStreamPlayers(match),
-    day,
+    match.scheduledAt,
+    now,
   );
 }

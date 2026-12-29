@@ -97,8 +97,7 @@ export default function LiveRooms() {
         }
       >
         <Typography.Paragraph type="secondary">
-          自动状态根据今日赛事更新。手动状态在北京时间当天有效。录入有效赛果时，开播且参赛的主播每轮获得
-          200 冠军币。
+          录入有效赛果时，开播且参赛的主播每轮获得 100 冠军币。跨夜赛事可在北京时间次日 06:00 前结算，沿用开赛日的手动状态，当天有新设置时以新设置为准。
         </Typography.Paragraph>
         {rooms.error ? <QueryError error={rooms.error} retry={rooms.refetch} /> : null}
         <Table<Room>

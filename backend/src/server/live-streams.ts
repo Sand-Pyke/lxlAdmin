@@ -9,6 +9,15 @@ export function streamDay(now: Date) {
   return { day, start, end };
 }
 
+/** 北京时间凌晨六点前，正在进行的赛事可延续到次日。 */
+export function streamWindow(now: Date) {
+  const today = streamDay(now);
+  const start = now.getTime() < today.start.getTime() + 6 * 3600000
+    ? new Date(today.start.getTime() - 86400000)
+    : today.start;
+  return { ...today, start, midnight: today.start };
+}
+
 export function streamRoomStatus(
   room: { mode: 'AUTO' | 'LIVE' | 'OFFLINE'; manualDay: string | null },
   day: string,
@@ -57,7 +66,7 @@ export async function listStreamRooms(now = new Date()) {
     },
   });
   if (!rooms.length) return [];
-  const { day, start, end } = streamDay(now);
+  const { day, start, end, midnight } = streamWindow(now);
   const userIds = [...new Set(rooms.map((room) => room.userId))];
   const regularDate = { gte: start, lt: end };
   const onTeams = { members: { some: { userId: { in: userIds }, role: { not: 'SUB' as const } } } };
@@ -72,7 +81,7 @@ export async function listStreamRooms(now = new Date()) {
           OR: [{ date: regularDate }, { date: null, createdAt: regularDate }],
         },
       },
-      select: { userId: true },
+      select: { userId: true, match: { select: { date: true, createdAt: true } } },
     }),
     prisma.teamSeasonMatch.findMany({
       where: {
@@ -89,20 +98,30 @@ export async function listStreamRooms(now = new Date()) {
           },
         ],
       },
-      select: streamSeasonLineup,
+      select: { ...streamSeasonLineup, scheduledAt: true },
     }),
   ]);
-  const participants = new Set([
-    ...regular.map((signup) => signup.userId),
-    ...season.flatMap(seasonStreamPlayers),
-  ]);
+  // 同时参加多场时优先按今天的赛事展示；跨夜场沿用开赛日的手动状态。
+  const participants = new Map<number, Date>();
+  function add(userId: number, date: Date) {
+    if (!participants.has(userId) || date >= midnight) participants.set(userId, date);
+  }
+  for (const signup of regular) add(signup.userId, signup.match.date ?? signup.match.createdAt);
+  for (const match of season) {
+    for (const id of seasonStreamPlayers(match)) add(id, match.scheduledAt);
+  }
+  const previousDay = streamDay(start).day;
   return rooms
     .map(({ id, userId, url, mode, manualDay, user }) => ({
       id,
       userId,
       url,
       name: playerDisplayName(user.profile?.gameName, user.profile?.name || user.username),
-      ...streamRoomStatus({ mode, manualDay }, day, participants.has(userId)),
+      ...streamRoomStatus(
+        { mode, manualDay },
+        manualDay !== day && (participants.get(userId) ?? now) < midnight ? previousDay : day,
+        participants.has(userId),
+      ),
     }))
     .sort((one, two) => Number(two.live) - Number(one.live) || one.id - two.id);
 }

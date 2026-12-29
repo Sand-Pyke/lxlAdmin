@@ -1351,9 +1351,9 @@ try {
     where: { type: 'STREAM_REWARD' }, orderBy: { id: 'asc' },
   });
   assert.deepEqual(streamLedger.map(({ userId, amount, balanceAfter }) => [userId, amount, balanceAfter]), [
-    [actors.player.id, 200, 260], [actors.player.id, 200, 460],
+    [actors.player.id, 100, 160], [actors.player.id, 100, 260],
   ]);
-  console.log('PASS live-room permissions, account search, automatic and manual status, and idempotent 200-point round rewards');
+  console.log('PASS live-room permissions, account search, automatic and manual status, and idempotent 100-point round rewards');
 
   await db.match.update({ where: { id: streamedMatch.id }, data: { status: 'FINISHED' } });
   assert.equal((await call(liveRoomsPath, {
@@ -1389,7 +1389,7 @@ try {
     where: { source: 'SEASON', matchId: streamedSeries.id },
   });
   assert.deepEqual(seasonRewards.map(({ userId }) => userId), [actors.player.id]);
-  assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance, 660);
+  assert.equal((await db.pointWallet.findUniqueOrThrow({ where: { userId: actors.player.id } })).balance, 360);
   console.log('PASS season match participation rewards the substitute who played');
 
   const historyPath = liveRoomsPath + '/rewards';
@@ -1401,12 +1401,12 @@ try {
     return response.json();
   };
   const history = await readRewards();
-  assert.deepEqual([history.total, history.people, history.amount], [3, 1, 600]);
+  assert.deepEqual([history.total, history.people, history.amount], [3, 1, 300]);
   assert.deepEqual(history.records.map((entry) => entry.source), ['SEASON', 'REGULAR', 'REGULAR']);
   assert.equal(history.records[0].matchId, streamedSeries.id);
   assert.equal(history.records[2].id, streamLedger[0].id);
   assert.equal(history.records[2].createdAt, streamLedger[0].createdAt.toISOString());
-  assert.equal((await readRewards('source=REGULAR&search=Livestream')).amount, 400);
+  assert.equal((await readRewards('source=REGULAR&search=Livestream')).amount, 200);
   assert.equal((await readRewards('search=' + target.id)).total, 0);
   assert.equal((await readRewards('search=' + actors.player.id)).total, 3);
   assert.equal((await readRewards('page=2')).records.length, 0);
