@@ -262,7 +262,7 @@ export function summarize(
     const matches = new Set<number>();
     let standalone = 0;
     for (const record of records) {
-      if (record.teamRank !== teamRank) continue;
+      if (record.seasonMatchId != null || record.teamRank !== teamRank) continue;
       if (record.matchId === null) standalone += 1;
       else matches.add(record.matchId);
     }
@@ -373,14 +373,46 @@ const bumpPlacement = (counts: PlacementCounts, userId: number, rank: 1 | 2) => 
   counts.set(userId, entry);
 };
 
+/** 战队赛按赛季和选手计一次，若历史名单冲突则采用更高名次。 */
+async function addSeasonPlacements(
+  counts: PlacementCounts,
+  userIds?: number[],
+  seasonIds?: number[],
+) {
+  if (seasonIds?.length === 0) return;
+  const members = await prisma.teamSeasonMember.findMany({
+    where: {
+      ...(userIds?.length ? { userId: { in: userIds } } : {}),
+      team: {
+        season: { status: 'FINISHED' },
+        ...(seasonIds ? { seasonId: { in: seasonIds } } : {}),
+        finalRank: { in: [1, 2] },
+      },
+    },
+    select: { userId: true, team: { select: { seasonId: true, finalRank: true } } },
+    orderBy: { team: { finalRank: 'asc' } },
+  });
+  const seen = new Set<string>();
+  for (const { userId, team } of members) {
+    const key = `${team.seasonId}:${userId}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (team.finalRank === 1 || team.finalRank === 2) {
+      bumpPlacement(counts, userId, team.finalRank);
+    }
+  }
+}
+
 /** 战绩里手工标注的冠亚军：自由对局逐条计，赛事内按 matchId 去重（已固化冠亚军的赛事跳过）。 */
 function manualPlacementEntries(
-  records: Pick<MatchGameRecord, 'userId' | 'teamRank' | 'matchId'>[],
+  records: Pick<MatchGameRecord, 'userId' | 'teamRank' | 'matchId' | 'seasonMatchId'>[],
   finishedIds: Set<number>,
 ) {
   const entries: { userId: number; rank: 1 | 2 }[] = [];
   const seen = new Set<string>();
   for (const record of records) {
+    // 战队赛也没有常规赛 matchId，小局名次不能当作自由对局荣誉。
+    if (record.seasonMatchId != null) continue;
     if (record.teamRank !== 1 && record.teamRank !== 2) continue;
     if (record.matchId !== null) {
       if (finishedIds.has(record.matchId)) continue;
@@ -428,32 +460,14 @@ export async function placementCounts(userIds?: number[]) {
 
   // 2) 战绩里的手工名次：只补「自由对局（matchId 空）」与「赛事未固化冠亚军」的记录。
   const manual = await prisma.matchGameRecord.findMany({
-    where: { teamRank: { in: [1, 2] }, ...userFilter },
-    select: { userId: true, teamRank: true, matchId: true },
+    where: { seasonMatchId: null, teamRank: { in: [1, 2] }, ...userFilter },
+    select: { userId: true, teamRank: true, matchId: true, seasonMatchId: true },
   });
   for (const entry of manualPlacementEntries(manual, finishedIds)) {
     bump(entry.userId, entry.rank);
   }
 
-  // 3) 战队赛冠亚军：TeamSeasonTeam.finalRank 1/2 的战队成员（独立于常规赛荣誉）。
-  const seasonTeams = await prisma.teamSeasonTeam.findMany({
-    where: { finalRank: { in: [1, 2] } },
-    select: { id: true, finalRank: true },
-  });
-  if (seasonTeams.length) {
-    const seasonTeamIds = seasonTeams.map((team) => team.id);
-    const rankByTeam = new Map(seasonTeams.map((team) => [team.id, team.finalRank]));
-    const members = await prisma.teamSeasonMember.findMany({
-      where: { teamId: { in: seasonTeamIds }, ...userFilter },
-      select: { userId: true, teamId: true },
-    });
-    for (const member of members) {
-      const rank = rankByTeam.get(member.teamId);
-      if (rank === 1) bump(member.userId, 1);
-      else if (rank === 2) bump(member.userId, 2);
-    }
-  }
-
+  await addSeasonPlacements(counts, userIds);
   return counts;
 }
 
@@ -606,24 +620,7 @@ async function periodContext(range: RankingPeriodRange): Promise<PeriodContext> 
       seasonFinals.filter((match) => inRange(match.scheduledAt)).map((match) => match.seasonId),
     ),
   ];
-  if (finalSeasonIds.length) {
-    const honourTeams = await prisma.teamSeasonTeam.findMany({
-      where: { seasonId: { in: finalSeasonIds }, finalRank: { in: [1, 2] } },
-      select: { id: true, finalRank: true },
-    });
-    if (honourTeams.length) {
-      const rankByTeam = new Map(honourTeams.map((team) => [team.id, team.finalRank]));
-      const members = await prisma.teamSeasonMember.findMany({
-        where: { teamId: { in: [...rankByTeam.keys()] } },
-        select: { userId: true, teamId: true },
-      });
-      for (const member of members) {
-        const rank = rankByTeam.get(member.teamId);
-        if (rank === 1) bumpPlacement(placements, member.userId, 1);
-        else if (rank === 2) bumpPlacement(placements, member.userId, 2);
-      }
-    }
-  }
+  await addSeasonPlacements(placements, undefined, finalSeasonIds);
 
   return {
     startAt: range.startAt,
