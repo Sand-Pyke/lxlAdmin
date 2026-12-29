@@ -53,6 +53,10 @@ export const SHOP_NAMEPLATE_PRESETS = [
   ['jade-tempest', '苍玉风暴'],
   ['chrome-sentinel', '银翼哨兵'],
   ['violet-scythe', '虚刃残月'],
+  ['scarlet-hunt', '猩红猎夜'],
+  ['mach-zero', '零度超音速'],
+  ['seraph-blade', '天穹裁决'],
+  ['abyss-gaze', '深渊凝视'],
 ].map(([id, name]) => ({
   value: `template:${id}`,
   label: `${name} · 动态`,

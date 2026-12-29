@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="still" width="1000" height="160" viewBox="0 0 1000 160">
+<title>猩红猎夜</title>
+<defs>
+  <linearGradient id="sky"><stop stop-color="#090e1c"/><stop offset=".52" stop-color="#230d20"/><stop offset="1" stop-color="#36091b"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#ffb676"/><stop offset=".29" stop-color="#ff203b" stop-opacity=".78"/><stop offset="1" stop-color="#ff203b" stop-opacity="0"/></radialGradient>
+  <linearGradient id="steel" x2=".24" y2="1"><stop stop-color="white"/><stop offset=".24" stop-color="#ffb676"/><stop offset=".5" stop-color="#ff203b"/><stop offset=".72" stop-color="#36091b"/><stop offset="1" stop-color="#ff203b"/></linearGradient>
+  <linearGradient id="fade"><stop stop-color="#ff203b" stop-opacity="0"/><stop offset="1" stop-color="#ffb676"/></linearGradient>
+  <path id="star" d="M-14 0Q-1 -1 0 -11Q1 -1 14 0Q1 1 0 11Q-1 1 -14 0" fill="white"/>
+</defs>
+<style>
+  .glow{animation:pulse 2.7s ease-in-out infinite alternate}
+  .spark{animation:pulse 1.4s ease-in-out infinite alternate}
+  @keyframes pulse{from{opacity:.32}to{opacity:1}}
+  .embers{animation:fly 3s linear infinite}
+  @keyframes fly{from{transform:translate(40px,25px);opacity:0}28%,70%{opacity:1}to{transform:translate(-130px,-35px);opacity:0}}
+  .hunt{animation:hunt 4s ease-in-out infinite}
+  @keyframes hunt{0%,48%,100%{transform:translate(0,0)}61%{transform:translate(9px,-5px)}}
+  .slash{animation:slash 4s ease-out infinite}
+  @keyframes slash{0%,46%{stroke-dashoffset:240;opacity:0}53%{opacity:1}66%,100%{stroke-dashoffset:0;opacity:0}}
+  #still:target *{animation:none!important}
+  @media(prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<path fill="url(#sky)" d="M0 0H1000V160H0Z"/>
+<ellipse class="glow" fill="url(#halo)" cx="840" cy="80" rx="296" ry="144" opacity=".6"/>
+<circle cx="847" cy="85" r="76" fill="#ff2b29"/><circle cx="835" cy="92" r="71" fill="#440922"/>
+<path d="M406 118L756 16 703 49 812 22 665 114 765 95 507 169 656 108 534 127 701 62Z" fill="#ad0b2d" opacity=".58"/>
+<path d="M362 151L789 33 627 92 728 67 508 145 619 94Z M981 23L923 58 999 33V0Z" fill="url(#fade)" opacity=".6"/>
+<g class="hunt">
+<path fill="#120d1d" stroke="#ff5a46" stroke-width="2" d="M640 154L751 96 683 108 770 64 716 65 794 43 769 6 836 34 868 19 865 42 892 60 904 78 952 87 938 108 902 103 886 109 926 120 909 131 863 123 826 151 825 125 748 155 769 125Z"/>
+<path fill="url(#steel)" d="M689 103L798 49 780 16 832 43 853 39 894 70 850 58 823 69 838 52 799 61 741 88 797 74Z M751 117L840 76 812 104 839 94 773 142 798 111Z M866 87L902 81 944 89 932 97 900 94 876 101Z"/>
+<path fill="#ff3044" d="M658 151L802 88 754 121Z M804 125L866 91 837 131 839 111Z M855 122L878 108 912 125 879 118Z"/>
+<path fill="#fff0c6" d="M782 19L832 43 802 35Z M842 40L877 51 887 61Z M898 99L910 99 898 113Z M918 100L927 101 917 107Z"/>
+<ellipse cx="875" cy="74" rx="40" ry="19" fill="url(#halo)" class="spark"/>
+<path d="M830 65L886 73 879 79Z" fill="white"/><use href="#star" x="877" y="74" class="spark"/>
+</g>
+<path class="embers" style="animation-delay:-0s" fill="#ff984e" d="M460 14l4 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.137s" fill="#ff984e" d="M483 81l5 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.274s" fill="#ff984e" d="M506 148l6 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.41100000000000003s" fill="#ff984e" d="M529 70l7 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.548s" fill="#ff984e" d="M552 137l8 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.685s" fill="#ff984e" d="M575 59l9 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.8220000000000001s" fill="#ff984e" d="M598 126l10 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-0.9590000000000001s" fill="#ff984e" d="M621 48l11 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.096s" fill="#ff984e" d="M644 115l12 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.233s" fill="#ff984e" d="M667 37l13 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.37s" fill="#ff984e" d="M690 104l4 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.5070000000000001s" fill="#ff984e" d="M713 26l5 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.6440000000000001s" fill="#ff984e" d="M736 93l6 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.7810000000000001s" fill="#ff984e" d="M759 15l7 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-1.9180000000000001s" fill="#ff984e" d="M782 82l8 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.055s" fill="#ff984e" d="M805 149l9 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.192s" fill="#ff984e" d="M828 71l10 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.329s" fill="#ff984e" d="M851 138l11 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.466s" fill="#ff984e" d="M874 60l12 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.603s" fill="#ff984e" d="M897 127l13 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.74s" fill="#ff984e" d="M920 49l4 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-2.8770000000000002s" fill="#ff984e" d="M943 116l5 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-3.0140000000000002s" fill="#ff984e" d="M966 38l6 -4 -3 4Z"/>
+<path class="embers" style="animation-delay:-3.1510000000000002s" fill="#ff984e" d="M989 105l7 -4 -3 4Z"/>
+<path class="slash" stroke="#ffddb1" stroke-width="3" fill="none" stroke-dasharray="240" d="M980 -5L790 165M948 -5L758 165M916 -5L726 165"/>
+<path d="M32 1H585L601 6H670M105 159H392L410 155H504" stroke="url(#fade)" fill="none" opacity=".65"/>
+</svg>

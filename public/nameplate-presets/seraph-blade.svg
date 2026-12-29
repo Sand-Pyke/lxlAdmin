@@ -1,0 +1,99 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="still" width="1000" height="160" viewBox="0 0 1000 160">
+<title>天穹裁决</title>
+<defs>
+  <linearGradient id="sky"><stop stop-color="#090e1c"/><stop offset=".52" stop-color="#21162c"/><stop offset="1" stop-color="#4b2231"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#fff1a1"/><stop offset=".29" stop-color="#ff9f23" stop-opacity=".78"/><stop offset="1" stop-color="#ff9f23" stop-opacity="0"/></radialGradient>
+  <linearGradient id="steel" x2=".24" y2="1"><stop stop-color="white"/><stop offset=".24" stop-color="#fff1a1"/><stop offset=".5" stop-color="#ff9f23"/><stop offset=".72" stop-color="#4b2231"/><stop offset="1" stop-color="#ff9f23"/></linearGradient>
+  <linearGradient id="fade"><stop stop-color="#ff9f23" stop-opacity="0"/><stop offset="1" stop-color="#fff1a1"/></linearGradient>
+  <path id="star" d="M-14 0Q-1 -1 0 -11Q1 -1 14 0Q1 1 0 11Q-1 1 -14 0" fill="white"/>
+</defs>
+<style>
+  .glow{animation:pulse 2.7s ease-in-out infinite alternate}
+  .spark{animation:pulse 1.4s ease-in-out infinite alternate}
+  @keyframes pulse{from{opacity:.32}to{opacity:1}}
+  .w{animation:wing 3.6s ease-in-out infinite alternate;transform-origin:840px 85px}
+  @keyframes wing{from{transform:rotate(-5deg)}to{transform:rotate(6deg)}}
+  .sun{transform-origin:840px 80px;animation:sun 26s linear infinite}
+  @keyframes sun{to{transform:rotate(360deg)}}
+  .shine{animation:shine 3.6s infinite}
+  @keyframes shine{0%,30%{opacity:0;transform:translateY(52px)}50%{opacity:1}76%,100%{opacity:0;transform:translateY(-52px)}}
+  #still:target *{animation:none!important}
+  @media(prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<path fill="url(#sky)" d="M0 0H1000V160H0Z"/>
+<ellipse class="glow" fill="url(#halo)" cx="840" cy="80" rx="296" ry="144" opacity=".6"/>
+<circle cx="320" cy="7" r="1.5" fill="#fff" opacity=".2"/>
+<circle cx="499" cy="66" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="678" cy="125" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="857" cy="37" r="1.5" fill="#fff" opacity=".5"/>
+<circle cx="358" cy="96" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="537" cy="8" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="716" cy="67" r="1.5" fill="#fff" opacity=".8"/>
+<circle cx="895" cy="126" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="396" cy="38" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="575" cy="97" r="1.5" fill="#fff" opacity=".4"/>
+<circle cx="754" cy="9" r="0.8" fill="#fff" opacity=".5"/>
+<circle cx="933" cy="68" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="434" cy="127" r="1.5" fill="#fff" opacity=".7"/>
+<circle cx="613" cy="39" r="0.8" fill="#fff" opacity=".8"/>
+<circle cx="792" cy="98" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="971" cy="10" r="1.5" fill="#fff" opacity=".3"/>
+<circle cx="472" cy="69" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="651" cy="128" r="0.8" fill="#fff" opacity=".5"/>
+<circle cx="830" cy="40" r="1.5" fill="#fff" opacity=".6"/>
+<circle cx="331" cy="99" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="510" cy="11" r="0.8" fill="#fff" opacity=".8"/>
+<circle cx="689" cy="70" r="1.5" fill="#fff" opacity=".2"/>
+<circle cx="868" cy="129" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="369" cy="41" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="548" cy="100" r="1.5" fill="#fff" opacity=".5"/>
+<circle cx="727" cy="12" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="906" cy="71" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="407" cy="130" r="1.5" fill="#fff" opacity=".8"/>
+<circle cx="586" cy="42" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="765" cy="101" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="944" cy="13" r="1.5" fill="#fff" opacity=".4"/>
+<circle cx="445" cy="72" r="0.8" fill="#fff" opacity=".5"/>
+<path d="M120 76H1000M300 85H1000" stroke="url(#fade)" opacity=".34"/>
+<circle cx="840" cy="80" r="68" fill="#240f2b" stroke="#ffb65b"/>
+<g class="sun" stroke="#ffcc6a" fill="none"><circle cx="840" cy="80" r="61" stroke-width="4" stroke-dasharray="1 3"/><circle cx="840" cy="80" r="53" stroke-dasharray="60 6 3 14.25"/>
+<path transform="rotate(0 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(30 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(60 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(90 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(120 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(150 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(180 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(210 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(240 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(270 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(300 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+<path transform="rotate(330 840 80)" d="M840 5L844 16 840 24 836 16Z"/>
+</g>
+<g class="w">
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M701 20L780 48 837 84 810 79 758 63Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M717 43L787 61 837 84 810 85 758 78Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M733 66L794 74 837 84 810 91 758 93Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M749 89L801 87 837 84 810 97 758 108Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M765 112L808 100 837 84 810 103 758 123Z"/>
+<path d="M703 21L780 47 822 78 767 51Z M742 43L780 79 814 88 788 66Z" fill="#fff8d6"/>
+<path d="M733 39L778 56 816 88 774 72Z" fill="#9a4023"/>
+</g>
+<g transform="translate(1680 0) scale(-1 1)"><g class="w">
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M701 20L780 48 837 84 810 79 758 63Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M717 43L787 61 837 84 810 85 758 78Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M733 66L794 74 837 84 810 91 758 93Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M749 89L801 87 837 84 810 97 758 108Z"/>
+<path fill="url(#steel)" stroke="#ffdf87" stroke-width=".8" d="M765 112L808 100 837 84 810 103 758 123Z"/>
+<path d="M703 21L780 47 822 78 767 51Z M742 43L780 79 814 88 788 66Z" fill="#fff8d6"/>
+<path d="M733 39L778 56 816 88 774 72Z" fill="#9a4023"/>
+</g></g>
+<ellipse class="glow" cx="840" cy="78" rx="84" ry="74" fill="url(#halo)"/>
+<path d="M840 153L827 81 794 64 830 66 840 7 850 66 886 64 853 81Z" fill="#321228" stroke="#ffc750" stroke-width="2"/>
+<path d="M840 145L831 80 840 75 849 80Z M840 14L846 62 834 62Z" fill="#ff9b24"/>
+<path d="M840 145L831 80 840 75Z M840 14V61L834 62Z M796 65L840 71 885 65 840 83Z" fill="#fffbd4"/>
+<path d="M840 56L851 72 840 89 829 72Z" fill="#a22718" stroke="#ffd569" stroke-width="3"/>
+<path d="M840 63L845 72 840 80 835 72Z" fill="#fff7b5"/>
+<use href="#star" x="840" y="81" class="shine"/>
+<path d="M32 1H585L601 6H670M105 159H392L410 155H504" stroke="url(#fade)" fill="none" opacity=".65"/>
+</svg>

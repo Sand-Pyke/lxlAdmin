@@ -1,0 +1,81 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="still" width="1000" height="160" viewBox="0 0 1000 160">
+<title>深渊凝视</title>
+<defs>
+  <linearGradient id="sky"><stop stop-color="#090e1c"/><stop offset=".52" stop-color="#190e3b"/><stop offset="1" stop-color="#280b55"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#ff89fc"/><stop offset=".29" stop-color="#9538ff" stop-opacity=".78"/><stop offset="1" stop-color="#9538ff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="steel" x2=".24" y2="1"><stop stop-color="white"/><stop offset=".24" stop-color="#ff89fc"/><stop offset=".5" stop-color="#9538ff"/><stop offset=".72" stop-color="#280b55"/><stop offset="1" stop-color="#9538ff"/></linearGradient>
+  <linearGradient id="fade"><stop stop-color="#9538ff" stop-opacity="0"/><stop offset="1" stop-color="#ff89fc"/></linearGradient>
+  <path id="star" d="M-14 0Q-1 -1 0 -11Q1 -1 14 0Q1 1 0 11Q-1 1 -14 0" fill="white"/>
+</defs>
+<style>
+  .glow{animation:pulse 2.7s ease-in-out infinite alternate}
+  .spark{animation:pulse 1.4s ease-in-out infinite alternate}
+  @keyframes pulse{from{opacity:.32}to{opacity:1}}
+  .iris{animation:look 6s ease infinite}
+  @keyframes look{0%,21%,85%,100%{transform:translateX(0)}25%,49%{transform:translateX(-19px)}55%,80%{transform:translateX(14px)}}
+  .eye{animation:blink 6s infinite;transform-origin:840px 80px}
+  @keyframes blink{0%,89%,96%,100%{transform:scaleY(1)}92%{transform:scaleY(.04)}}
+  .stream{animation:flow 5s linear infinite}
+  @keyframes flow{to{stroke-dashoffset:-400}}
+  #still:target *{animation:none!important}
+  @media(prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<path fill="url(#sky)" d="M0 0H1000V160H0Z"/>
+<ellipse class="glow" fill="url(#halo)" cx="840" cy="80" rx="296" ry="144" opacity=".6"/>
+<circle cx="320" cy="7" r="1.5" fill="#fff" opacity=".2"/>
+<circle cx="499" cy="66" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="678" cy="125" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="857" cy="37" r="1.5" fill="#fff" opacity=".5"/>
+<circle cx="358" cy="96" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="537" cy="8" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="716" cy="67" r="1.5" fill="#fff" opacity=".8"/>
+<circle cx="895" cy="126" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="396" cy="38" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="575" cy="97" r="1.5" fill="#fff" opacity=".4"/>
+<circle cx="754" cy="9" r="0.8" fill="#fff" opacity=".5"/>
+<circle cx="933" cy="68" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="434" cy="127" r="1.5" fill="#fff" opacity=".7"/>
+<circle cx="613" cy="39" r="0.8" fill="#fff" opacity=".8"/>
+<circle cx="792" cy="98" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="971" cy="10" r="1.5" fill="#fff" opacity=".3"/>
+<circle cx="472" cy="69" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="651" cy="128" r="0.8" fill="#fff" opacity=".5"/>
+<circle cx="830" cy="40" r="1.5" fill="#fff" opacity=".6"/>
+<circle cx="331" cy="99" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="510" cy="11" r="0.8" fill="#fff" opacity=".8"/>
+<circle cx="689" cy="70" r="1.5" fill="#fff" opacity=".2"/>
+<circle cx="868" cy="129" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="369" cy="41" r="0.8" fill="#fff" opacity=".4"/>
+<circle cx="548" cy="100" r="1.5" fill="#fff" opacity=".5"/>
+<circle cx="727" cy="12" r="0.8" fill="#fff" opacity=".6"/>
+<circle cx="906" cy="71" r="0.8" fill="#fff" opacity=".7"/>
+<circle cx="407" cy="130" r="1.5" fill="#fff" opacity=".8"/>
+<circle cx="586" cy="42" r="0.8" fill="#fff" opacity=".2"/>
+<circle cx="765" cy="101" r="0.8" fill="#fff" opacity=".3"/>
+<circle cx="944" cy="13" r="1.5" fill="#fff" opacity=".4"/>
+<circle cx="445" cy="72" r="0.8" fill="#fff" opacity=".5"/>
+<path class="stream" d="M187 0C585 238 593 -200 848 80S981 190 1050 80" fill="none" stroke="url(#fade)" stroke-width="3" stroke-dasharray="90 15 2 93" style="animation-delay:-0s"/>
+<path class="stream" d="M187 19C585 223 593 -170 848 80S981 173 1050 80" fill="none" stroke="url(#fade)" stroke-width="1" stroke-dasharray="90 15 2 93" style="animation-delay:-0.68s"/>
+<path class="stream" d="M187 38C585 208 593 -140 848 80S981 156 1050 80" fill="none" stroke="url(#fade)" stroke-width="1" stroke-dasharray="90 15 2 93" style="animation-delay:-1.36s"/>
+<path class="stream" d="M187 57C585 193 593 -110 848 80S981 139 1050 80" fill="none" stroke="url(#fade)" stroke-width="3" stroke-dasharray="90 15 2 93" style="animation-delay:-2.04s"/>
+<path class="stream" d="M187 76C585 178 593 -80 848 80S981 122 1050 80" fill="none" stroke="url(#fade)" stroke-width="1" stroke-dasharray="90 15 2 93" style="animation-delay:-2.72s"/>
+<path class="stream" d="M187 95C585 163 593 -50 848 80S981 105 1050 80" fill="none" stroke="url(#fade)" stroke-width="1" stroke-dasharray="90 15 2 93" style="animation-delay:-3.4000000000000004s"/>
+<path class="stream" d="M187 114C585 148 593 -20 848 80S981 88 1050 80" fill="none" stroke="url(#fade)" stroke-width="3" stroke-dasharray="90 15 2 93" style="animation-delay:-4.08s"/>
+<path class="stream" d="M187 133C585 133 593 10 848 80S981 71 1050 80" fill="none" stroke="url(#fade)" stroke-width="1" stroke-dasharray="90 15 2 93" style="animation-delay:-4.760000000000001s"/>
+<g transform="translate(840 80) rotate(16)"><ellipse rx="152" ry="54" fill="none" stroke="#a063ff"/><ellipse class="stream" rx="144" ry="51" fill="none" stroke="#ffafff" stroke-width="3" stroke-dasharray="16 84"/></g>
+<path d="M695 80Q765 46 782 8L779 42 813 17 804 44 840 19 840 117 759 130 776 111Z" fill="url(#steel)"/>
+<path d="M694 80Q754 64 790 38L778 65 840 26 840 127 796 144 799 115Z" fill="#190931"/>
+<g transform="translate(1680 0) scale(-1 1)"><path d="M695 80Q765 46 782 8L779 42 813 17 804 44 840 19 840 117 759 130 776 111Z" fill="url(#steel)"/>
+<path d="M694 80Q754 64 790 38L778 65 840 26 840 127 796 144 799 115Z" fill="#190931"/></g>
+<g class="eye">
+<path d="M713 80Q840 -7 967 80Q840 167 713 80" fill="#0a0626" stroke="#cc84ff" stroke-width="4"/>
+<path d="M711 80Q840 -16 969 80Q840 12 711 80" fill="#fff"/>
+<g class="iris">
+<circle cx="840" cy="80" r="40" fill="url(#steel)" stroke="#ffb5fc" stroke-width="2"/>
+<circle cx="840" cy="80" r="33" fill="#4808ac" stroke="#ffdaff" stroke-width="5" stroke-dasharray="1 4"/>
+<circle class="glow" cx="840" cy="80" r="32" fill="#ff5de5"/>
+<path d="M840 44Q865 80 840 116Q815 80 840 44" fill="#06031c" stroke="#fff8ff" stroke-width="2"/>
+<use href="#star" x="856" y="65" class="spark"/></g></g>
+<path d="M803 16L840 4 877 16 840 10Z M803 144L840 156 877 144 840 150Z" fill="#ffcbff"/>
+<path d="M32 1H585L601 6H670M105 159H392L410 155H504" stroke="url(#fade)" fill="none" opacity=".65"/>
+</svg>

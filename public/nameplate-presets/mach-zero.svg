@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" id="still" width="1000" height="160" viewBox="0 0 1000 160">
+<title>零度超音速</title>
+<defs>
+  <linearGradient id="sky"><stop stop-color="#090e1c"/><stop offset=".52" stop-color="#081a36"/><stop offset="1" stop-color="#083468"/></linearGradient>
+  <radialGradient id="halo"><stop stop-color="#8dffff"/><stop offset=".29" stop-color="#00aaff" stop-opacity=".78"/><stop offset="1" stop-color="#00aaff" stop-opacity="0"/></radialGradient>
+  <linearGradient id="steel" x2=".24" y2="1"><stop stop-color="white"/><stop offset=".24" stop-color="#8dffff"/><stop offset=".5" stop-color="#00aaff"/><stop offset=".72" stop-color="#083468"/><stop offset="1" stop-color="#00aaff"/></linearGradient>
+  <linearGradient id="fade"><stop stop-color="#00aaff" stop-opacity="0"/><stop offset="1" stop-color="#8dffff"/></linearGradient>
+  <path id="star" d="M-14 0Q-1 -1 0 -11Q1 -1 14 0Q1 1 0 11Q-1 1 -14 0" fill="white"/>
+</defs>
+<style>
+  .glow{animation:pulse 2.7s ease-in-out infinite alternate}
+  .spark{animation:pulse 1.4s ease-in-out infinite alternate}
+  @keyframes pulse{from{opacity:.32}to{opacity:1}}
+  .rush{animation:rush 1s linear infinite}
+  @keyframes rush{to{stroke-dashoffset:420}}
+  .jet{animation:bank 4s ease-in-out infinite}
+  @keyframes bank{0%,100%{transform:translate(-9px,3px)}50%{transform:translate(7px,-5px)}}
+  .burn{animation:burn .48s ease-in-out infinite alternate;transform-origin:800px 80px}
+  @keyframes burn{to{transform:scaleX(.75)}}
+  #still:target *{animation:none!important}
+  @media(prefers-reduced-motion: reduce){*{animation:none!important}}
+</style>
+<path fill="url(#sky)" d="M0 0H1000V160H0Z"/>
+<ellipse class="glow" fill="url(#halo)" cx="840" cy="80" rx="296" ry="144" opacity=".6"/>
+<g transform="translate(115 9.6) scale(.86 .88) rotate(-7 840 80)">
+<path d="M140 -15H1100" class="rush" stroke="url(#fade)" opacity=".2" stroke-width="3" stroke-dasharray="20 400" style="animation-delay:-0s"/>
+<path d="M140 -2H1100" class="rush" stroke="url(#fade)" opacity=".3" stroke-width="1" stroke-dasharray="26 394" style="animation-delay:-0.347s"/>
+<path d="M140 11H1100" class="rush" stroke="url(#fade)" opacity=".4" stroke-width="1" stroke-dasharray="32 388" style="animation-delay:-0.694s"/>
+<path d="M140 24H1100" class="rush" stroke="url(#fade)" opacity=".5" stroke-width="1" stroke-dasharray="38 382" style="animation-delay:-1.041s"/>
+<path d="M140 37H1100" class="rush" stroke="url(#fade)" opacity=".6" stroke-width="3" stroke-dasharray="44 376" style="animation-delay:-1.388s"/>
+<path d="M140 50H1100" class="rush" stroke="url(#fade)" opacity=".2" stroke-width="1" stroke-dasharray="50 370" style="animation-delay:-1.7349999999999999s"/>
+<path d="M140 63H1100" class="rush" stroke="url(#fade)" opacity=".3" stroke-width="1" stroke-dasharray="56 364" style="animation-delay:-2.082s"/>
+<path d="M140 76H1100" class="rush" stroke="url(#fade)" opacity=".4" stroke-width="1" stroke-dasharray="62 358" style="animation-delay:-2.429s"/>
+<path d="M140 89H1100" class="rush" stroke="url(#fade)" opacity=".5" stroke-width="3" stroke-dasharray="68 352" style="animation-delay:-2.776s"/>
+<path d="M140 102H1100" class="rush" stroke="url(#fade)" opacity=".6" stroke-width="1" stroke-dasharray="74 346" style="animation-delay:-3.1229999999999998s"/>
+<path d="M140 115H1100" class="rush" stroke="url(#fade)" opacity=".2" stroke-width="1" stroke-dasharray="80 340" style="animation-delay:-3.4699999999999998s"/>
+<path d="M140 128H1100" class="rush" stroke="url(#fade)" opacity=".3" stroke-width="1" stroke-dasharray="86 334" style="animation-delay:-3.8169999999999997s"/>
+<path d="M140 141H1100" class="rush" stroke="url(#fade)" opacity=".4" stroke-width="3" stroke-dasharray="92 328" style="animation-delay:-4.164s"/>
+<path d="M140 154H1100" class="rush" stroke="url(#fade)" opacity=".5" stroke-width="1" stroke-dasharray="98 322" style="animation-delay:-4.510999999999999s"/>
+<path d="M140 167H1100" class="rush" stroke="url(#fade)" opacity=".6" stroke-width="1" stroke-dasharray="104 316" style="animation-delay:-4.858s"/>
+<path d="M140 180H1100" class="rush" stroke="url(#fade)" opacity=".2" stroke-width="1" stroke-dasharray="110 310" style="animation-delay:-5.205s"/>
+<path d="M140 193H1100" class="rush" stroke="url(#fade)" opacity=".3" stroke-width="3" stroke-dasharray="116 304" style="animation-delay:-5.552s"/>
+<path d="M140 206H1100" class="rush" stroke="url(#fade)" opacity=".4" stroke-width="1" stroke-dasharray="122 298" style="animation-delay:-5.898999999999999s"/>
+<path d="M140 219H1100" class="rush" stroke="url(#fade)" opacity=".5" stroke-width="1" stroke-dasharray="128 292" style="animation-delay:-6.2459999999999996s"/>
+<g class="jet">
+<path fill="url(#fade)" d="M190 57H795V72Z M245 104H795V88Z"/>
+<path class="burn" fill="url(#fade)" d="M402 62L790 55V70Z M385 98L790 90V105Z M615 80L810 74V86Z"/>
+<path fill="#d6ffff" d="M640 62L800 59V65Z M640 98L800 94V101Z"/>
+<g transform="translate(0 0)">
+<path d="M967 80L890 61 814 12 749 9 815 53 779 50 771 69 811 80Z" fill="#06122b" stroke="#4bdfff" stroke-width="2"/>
+<path d="M763 12L813 15 895 65 865 59Z M849 60L790 52 783 65 874 73Z" fill="url(#steel)"/>
+<path d="M784 19L829 29 851 44Z M774 36L808 41 850 68 826 65Z" fill="#206df5"/>
+<path d="M775 52L792 55 785 69 768 68Z" fill="#91ffff"/>
+<path d="M762 7L811 10 838 27Z" fill="white"/>
+</g>
+<g transform="translate(0 160) scale(1 -1)">
+<path d="M967 80L890 61 814 12 749 9 815 53 779 50 771 69 811 80Z" fill="#06122b" stroke="#4bdfff" stroke-width="2"/>
+<path d="M763 12L813 15 895 65 865 59Z M849 60L790 52 783 65 874 73Z" fill="url(#steel)"/>
+<path d="M784 19L829 29 851 44Z M774 36L808 41 850 68 826 65Z" fill="#206df5"/>
+<path d="M775 52L792 55 785 69 768 68Z" fill="#91ffff"/>
+<path d="M762 7L811 10 838 27Z" fill="white"/>
+</g>
+<path d="M803 80L853 66 896 64 982 80 890 96 854 94Z" fill="url(#steel)" stroke="#cffaff"/>
+<path d="M815 80L875 68 918 74 945 80 913 87 873 92Z" fill="#04132d"/>
+<path d="M868 79L891 70 922 80 890 88Z" fill="#059ee6"/>
+<path d="M874 77L891 70 921 79 890 76Z" fill="white"/>
+<use href="#star" x="975" y="80" class="spark"/>
+</g></g>
+<path d="M32 1H585L601 6H670M105 159H392L410 155H504" stroke="url(#fade)" fill="none" opacity=".65"/>
+</svg>
