@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, type CSSProperties } from "react";
-import { CARD_BACKGROUNDS, findCardBackground } from "../api/card-backgrounds";
+import { CARD_BACKGROUNDS, findCardBackground, isCardImage } from "../api/card-backgrounds";
 import "./card-background.css";
 
 function repeat(count: number, draw: (index: number) => React.ReactNode) {
@@ -11,6 +11,9 @@ function repeat(count: number, draw: (index: number) => React.ReactNode) {
 const ink = "#070f23";
 
 export function CardBackground({ value }: { value: string }) {
+  if (isCardImage(value)) {
+    return <div aria-hidden="true" className="card-scenery" style={{ background: `url("${value}") center / cover no-repeat` }} />;
+  }
   const style = findCardBackground(value);
   if (!style) return null;
   const frame = {
@@ -401,7 +404,7 @@ export function CardBackgroundPreview({
   name?: string;
 }) {
   const style = findCardBackground(value);
-  if (!style) return null;
+  if (!style && !isCardImage(value)) return null;
   return (
     <div className={full ? "card-sample card-sample-full" : "card-sample"}>
       <CardBackground value={value} />
@@ -432,7 +435,7 @@ export function CardBackgroundPreview({
           <small>选手卡片 · 示例数据</small>
         </>
       ) : (
-        <span>{style.animated ? "动态" : "静态"}</span>
+        <span>{style ? (style.animated ? "动态" : "静态") : "自定义"}</span>
       )}
     </div>
   );

@@ -170,6 +170,12 @@ test('新建卡片背景校验用户端支持的样式并保存佩戴效果', as
   await assert.rejects(shop.adminCreateShopItem(body), /卡片背景样式/);
   await assert.rejects(shop.adminCreateShopItem({ ...body, effectValue: 'invalid' }), /卡片背景样式/);
   assert.equal(rows.length, 10);
+  const image = '/assets/shop-icons/s12_123456.jpg';
+  await shop.adminCreateShopItem({ ...body, effectValue: image });
+  assert.equal(rows.at(-1).icon, image);
+  assert.deepEqual(JSON.parse(rows.at(-1).effectJson), { type: 'card_background', value: image });
+  for (const value of ['https://invalid.test/bg.jpg', image + '.html', '/assets/shop-icons/../s1_2.png'])
+    await assert.rejects(shop.adminCreateShopItem({ ...body, effectValue: value }), /卡片背景样式/);
 });
 
 test('management shop listing reads shared data without bootstrap or legacy repairs', async () => {

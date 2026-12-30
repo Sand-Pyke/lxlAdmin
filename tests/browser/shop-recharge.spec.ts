@@ -298,6 +298,29 @@ test('mobile product editor fits the viewport', async ({ page }) => {
   });
 });
 
+test('上传自定义卡片背景并预览保存', async ({ page }) => {
+  const url = '/assets/shop-icons/s1_123.png';
+  let saved;
+  await page.route('**/api/admin/shop/upload-icon', route => route.fulfill({ json: { url } }));
+  await page.route('**' + url, route => route.fulfill({ contentType: 'image/png', body: png }));
+  await page.route('**/api/admin/shop/create', async route => {
+    saved = route.request().postDataJSON();
+    await route.fulfill({ json: { msg: '已创建', item_id: 9902 } });
+  });
+  await login(page);
+  await page.getByRole('button', { name: '新建商品', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await select(page, '商品分类', '卡片背景');
+  await select(page, '卡片背景样式', '自定义上传图片');
+  await dialog.getByLabel('商品名称', { exact: true }).fill('测试图片');
+  await dialog.getByLabel('价格（冠军币）', { exact: true }).fill('150');
+  await dialog.locator('input[type=file]').setInputFiles({ name: 'card.png', mimeType: 'image/png', buffer: png });
+  await expect(dialog.locator('.card-scenery')).toHaveCSS('background-image', /s1_123.png/);
+  await dialog.getByRole('button', { name: '保存商品', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toMatchObject({ category: 'CARD_BACKGROUND', effectValue: url });
+});
+
 test('新建卡片背景可预览并提交内置样式', async ({ page }) => {
   let saved;
   await page.route('**/api/admin/shop/create', async (route) => {

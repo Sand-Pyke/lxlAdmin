@@ -1,4 +1,4 @@
-import { findCardBackground } from './card-backgrounds.ts';
+import { findCardBackground, isCardImage } from './card-backgrounds.ts';
 import { findShopFont } from './shop-fonts.ts';
 import type { ShopItem } from './types';
 import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
@@ -108,6 +108,9 @@ export function shopFormValues(item?: ShopItem): ShopForm {
             ? value
             : '',
     dynamicBg: item.category === 'BACKGROUND' && value.startsWith('fx:') ? value.slice(3) : '',
+    ...(item.category === 'CARD_BACKGROUND' && isCardImage(value)
+      ? { effectValue: 'custom', icon: value }
+      : {}),
     ...(['BACKGROUND', 'NAMEPLATE', 'AVATAR_FRAME'].includes(item.category) && imageSource(value)
       ? { icon: value }
       : {}),
@@ -149,10 +152,12 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
   if (!editing) body.category = category;
   if (category === 'CARD_BACKGROUND') {
     delete body.icon;
-    if (!editing) {
-      const preset = findCardBackground(values.effectValue);
-      if (!preset) throw new Error('请选择卡片背景样式');
-      body.effectValue = preset.value;
+    const previous = editing && shopFormValues(editing);
+    const custom = values.effectValue === 'custom';
+    if (!previous || previous.effectValue !== values.effectValue || (custom && previous.icon !== icon)) {
+      if (custom && !isCardImage(icon)) throw new Error('请先上传卡片背景图片');
+      if (!custom && !findCardBackground(values.effectValue)) throw new Error('请选择卡片背景样式');
+      body.effectValue = custom ? icon : values.effectValue;
     }
   }
   if (editing) {

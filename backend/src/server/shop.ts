@@ -794,6 +794,10 @@ function selectedAvatarFrame(style: unknown, icon: string) {
   return { icon: preset.image, value: preset.value };
 }
 
+function isCardImage(value: unknown): value is string {
+  return typeof value === 'string' && /^\/assets\/shop-icons\/s\d+_\d+\.(?:png|jpe?g|webp|gif|svg)$/i.test(value);
+}
+
 /** 分类 → 装扮效果映射，内置头像框与上传图片均保存可直接渲染的值。 */
 function categoryEffect(
   category: string,
@@ -807,9 +811,10 @@ function categoryEffect(
   switch (category) {
     case 'CARD_BACKGROUND': {
       const styles = ['aurora', 'orbit', 'sakura', 'city', 'abyss', 'summit', 'wave', 'gate', 'dunes', 'bamboo'];
-      if (!styles.includes(value)) throw badRequest('请选择有效的卡片背景样式');
+      const image = isCardImage(value);
+      if (!image && !styles.includes(value)) throw badRequest('请选择有效的卡片背景样式');
       return {
-        icon: '',
+        icon: image ? value : '',
         effectType: 'DECORATION',
         effectJson: JSON.stringify({ type: 'card_background', value }),
       };
@@ -1034,6 +1039,13 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
       }
     } else {
       data.icon = icon;
+    }
+  }
+  if (category === 'CARD_BACKGROUND') {
+    if (body.effectValue !== undefined) {
+      Object.assign(data, categoryEffect(category, existing.name, String(body.effectValue)));
+    } else {
+      delete data.icon;
     }
   }
   if (category === 'FONT' && body.effectValue !== undefined) {

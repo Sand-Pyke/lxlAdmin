@@ -1,3 +1,7 @@
+export function isCardImage(value: unknown): value is string {
+  return typeof value === 'string' && /^\/assets\/shop-icons\/s\d+_\d+\.(?:png|jpe?g|webp|gif|svg)$/i.test(value);
+}
+
 export const CARD_BACKGROUNDS = [
   {
     value: "aurora",

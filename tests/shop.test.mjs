@@ -180,6 +180,21 @@ test('font products round-trip a catalog key without accepting arbitrary font va
   );
 });
 
+test('自定义卡片图片支持新建、改价、换图和切回内置样式', () => {
+  const icon = '/assets/shop-icons/s1_123.png';
+  const form = { ...shopFormValues(), name: '照片', category: 'CARD_BACKGROUND', price: 100, effectValue: 'custom', icon };
+  assert.equal(shopPayload(form).effectValue, icon);
+  for (const invalid of ['', 'https://invalid.test/photo.jpg', '/assets/shop-icons/../s1_2.jpg'])
+    assert.throws(() => shopPayload({ ...form, icon: invalid }), /上传卡片背景/);
+  const item = { ...form, effectJson: JSON.stringify({ type: 'card_background', value: icon }) };
+  const values = shopFormValues(item);
+  assert.equal(values.effectValue, 'custom');
+  assert.equal(shopPayload({ ...values, price: 200 }, item).effectValue, undefined);
+  const next = '/assets/shop-icons/s1_234.webp';
+  assert.equal(shopPayload({ ...values, icon: next }, item).effectValue, next);
+  assert.equal(shopPayload({ ...values, effectValue: 'wave' }, item).effectValue, 'wave');
+});
+
 test('内置卡片背景允许改价和库存，不覆盖佩戴效果或创建空样式', () => {
   for (const value of ['summit', 'aurora']) {
     const item = {

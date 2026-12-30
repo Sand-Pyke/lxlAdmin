@@ -32,7 +32,7 @@ import { AVATAR_FRAMES, SHOP_AVATAR_FRAME_PRESETS, findAvatarFrame } from '../da
 import { NAMEPLATE_STYLES, SHOP_NAMEPLATE_PRESETS, nameplateImage } from '../data/nameplates';
 import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
 import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
-import { CARD_BACKGROUNDS, findCardBackground } from '../api/card-backgrounds';
+import { CARD_BACKGROUNDS, findCardBackground, isCardImage } from '../api/card-backgrounds';
 import { CardBackgroundPreview } from './CardBackground';
 import { CAREER_BACKGROUNDS, findCareerBackground } from '../api/career-backgrounds';
 import { DEFAULT_TITLE_ICON, isUploadedTitleIcon, TITLE_ICONS } from '../api/title-icons';
@@ -71,9 +71,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const titleBackground = normalizeTitleBackground(watchedTitleBackground ?? shopFormValues(item).titleBackground);
   const frame = Form.useWatch('avatarFrameStyle', form);
   const effect = Form.useWatch('effectValue', form);
-  const card = category === 'CARD_BACKGROUND'
-    ? findCardBackground(item ? shopFormValues(item).effectValue : effect)
-    : undefined;
+  const cardValue = effect === 'custom' ? (isCardImage(icon) ? icon : '') : findCardBackground(effect)?.value;
   const font = category === 'FONT' ? findShopFont(effect) : undefined;
   const name = Form.useWatch('name', form);
   const dynamic = Form.useWatch('dynamicBg', form);
@@ -126,7 +124,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const busy = save.isPending || upload.isPending;
   const frameTemplate = SHOP_AVATAR_FRAME_PRESETS.find((preset) => preset.value === frame);
   const customImage =
-    category !== 'CARD_BACKGROUND' &&
+    (category !== 'CARD_BACKGROUND' || effect === 'custom') &&
     category !== 'CAREER_BACKGROUND' &&
     (category === 'BACKGROUND'
       ? !dynamic
@@ -333,13 +331,22 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             <Select options={SHOP_FONTS} placeholder="请选择字体样式" />
           </Form.Item>
         )}
-        {category === 'CARD_BACKGROUND' && !item && (
+        {category === 'CARD_BACKGROUND' && (
           <Form.Item name="effectValue" label="卡片背景样式"
             rules={[{ required: true, message: '请选择卡片背景样式' }]}>
-            <Select virtual={false} placeholder="请选择卡片背景样式" options={CARD_BACKGROUNDS.map((style) => ({
-              value: style.value,
-              label: (style.animated ? '动态 · ' : '静态 · ') + style.label,
-            }))} />
+            <Select
+              virtual={false}
+              disabled={busy}
+              placeholder="请选择卡片背景样式"
+              onChange={() => upload.reset()}
+              options={[
+                ...(canUpload || effect === 'custom' ? [{ value: 'custom', label: '自定义上传图片' }] : []),
+                ...CARD_BACKGROUNDS.map((style) => ({
+                  value: style.value,
+                  label: (style.animated ? '动态 · ' : '静态 · ') + style.label,
+                })),
+              ]}
+            />
           </Form.Item>
         )}
         {category === 'CAREER_BACKGROUND' && (
@@ -414,10 +421,11 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
               </Space>
               <p className="shop-help">
                 支持 JPG / PNG / GIF / WebP / SVG，单张不超过 5MB。
+                {category === 'CARD_BACKGROUND' && ' 建议使用 3:4 竖图，图片将居中裁剪铺满卡片。'}
                 {category === 'TITLE' ? ' 建议上传透明底的方形图标。' : category === 'NAMEPLATE' ? ' 铭牌建议使用 1000 × 160 横幅。' : ''}
               </p>
             </Form.Item>
-            <Form.Item name="icon" label="图片地址或图标" hidden={category === 'TITLE'}>
+            <Form.Item name="icon" label="图片地址或图标" hidden={category === 'TITLE' || category === 'CARD_BACKGROUND'}>
               <Input placeholder="上传后自动填写，也可保留现有图标" />
             </Form.Item>
           </>
@@ -446,10 +454,10 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
           aria-label="商品预览"
         >
           {category === 'CARD_BACKGROUND' ? (
-            card ? (
-              <CardBackgroundPreview full value={card.value} />
+            cardValue ? (
+              <CardBackgroundPreview full value={cardValue} />
             ) : (
-              <span>{item ? '保存后保留原样式。' : '选择样式后可预览选手卡片'}</span>
+              <span>{effect === 'custom' ? '上传图片后可预览选手卡片' : '选择样式后可预览选手卡片'}</span>
             )
           ) : font ? (
             <span style={{ fontFamily: font.family, fontSize: 22 }}>峡谷冠军联赛 · LXL 123</span>
