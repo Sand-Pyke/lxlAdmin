@@ -805,6 +805,15 @@ function categoryEffect(
   const value = (effectValue ?? '').trim();
   const iconImage = icon && (icon.startsWith('http') || icon.startsWith('/')) ? icon : '';
   switch (category) {
+    case 'CARD_BACKGROUND': {
+      const styles = ['aurora', 'orbit', 'sakura', 'city', 'abyss', 'summit', 'wave', 'gate', 'dunes', 'bamboo'];
+      if (!styles.includes(value)) throw badRequest('请选择有效的卡片背景样式');
+      return {
+        icon: '',
+        effectType: 'DECORATION',
+        effectJson: JSON.stringify({ type: 'card_background', value }),
+      };
+    }
     case 'CAREER_BACKGROUND': {
       const preset = findCareerBackground(value);
       if (!preset) throw badRequest('请选择有效的生涯背景样式');
@@ -1006,6 +1015,8 @@ export async function adminUpdateShopItem(itemId: number, body: Record<string, u
   if (body.category !== undefined) {
     category = String(body.category);
     if (!SHOP_CATEGORIES.some((entry) => entry.value === category)) throw badRequest('分类无效');
+    if (category !== existing.category && [category, existing.category].includes('CARD_BACKGROUND'))
+      throw badRequest('不能更改卡片背景商品的分类');
     if (category !== existing.category && [category, existing.category].includes('FONT'))
       throw badRequest('不能更改字体商品的分类');
     if (category !== existing.category && [category, existing.category].includes('CAREER_BACKGROUND'))

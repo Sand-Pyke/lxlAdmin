@@ -1,0 +1,256 @@
+.card-scenery,
+.player-card-skinned::after,
+.card-sample::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  z-index: -2;
+}
+.player-antd-card.player-card-skinned,
+.card-sample {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  --league-muted: #cbd6ec;
+  --muted: #cbd6ec;
+  --league-text: #f5f8ff;
+  color: var(--league-text);
+  background: #090f23;
+  border-color: #ffffff38;
+  text-shadow: 0 1px 3px #07091c;
+}
+.player-card-skinned .ant-card-body {
+  color: inherit;
+  position: static;
+  border-radius: inherit;
+}
+@property --card-rim-angle {
+  syntax: "<angle>";
+  initial-value: 0deg;
+  inherits: false;
+}
+.card-flow-rim {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 0 0 1px var(--rim-light);
+}
+@supports (mask-composite: exclude) or (-webkit-mask-composite: xor) {
+  .card-flow-rim {
+    padding: 2px;
+    box-shadow: none;
+    background: repeating-conic-gradient(
+      from var(--card-rim-angle, 0deg),
+      var(--rim-color) 0deg,
+      var(--rim-light) 50deg,
+      #fff 65deg,
+      var(--rim-light) 70deg,
+      var(--rim-color) 92deg,
+      transparent 135deg,
+      var(--rim-color) 180deg
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+}
+@keyframes card-rim-flow {
+  to { --card-rim-angle: 360deg; }
+}
+.player-card-skinned::after,
+.card-sample-full::after {
+  content: "";
+  z-index: -1;
+  opacity: 0.88;
+  background:
+    linear-gradient(105deg, #04091bc4, #080b216b 58%, #090f2300 84%),
+    linear-gradient(180deg, #0608213b, #06082149 33%, #060b23ad 54%, #060b23a6 81%, #060b2312);
+  box-shadow: inset 0 0 0 1px #ffffff1a;
+  border-radius: inherit;
+}
+.player-card-skinned .players-uid {
+  background: #060c2099;
+  border-radius: 6px;
+  padding: 1px 5px;
+  color: white;
+}
+.player-card-skinned .ant-tag {
+  text-shadow: none;
+}
+.player-card-skinned .prof-muted {
+  color: #cbd6ec;
+}
+.player-card-skinned .prof-green {
+  color: #73ffd0;
+}
+.player-card-skinned .prof-cyan {
+  color: #75f7ff;
+}
+.player-card-skinned .prof-gold {
+  color: #ffda71;
+}
+.card-sample {
+  width: 100%;
+  height: 140px;
+  margin: 0 auto 12px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 14px;
+  box-sizing: border-box;
+}
+.card-sample:not(.card-sample-full) .card-scenery {
+  height: auto;
+  min-height: 210%;
+  top: -22%;
+}
+.card-sample:not(.card-sample-full) span {
+  margin-top: auto;
+  background: #060921b5;
+  border: 1px solid #ffffff42;
+  border-radius: 20px;
+  padding: 2px 11px;
+  font-size: 12px;
+}
+.card-sample-full {
+  width: min(100%, 304px);
+  padding: 24px;
+  height: 406px;
+  gap: 12px;
+}
+.card-sample-full strong {
+  font-size: 19px;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-sample-full small {
+  color: var(--league-muted);
+}
+.card-sample-stats {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 18px 4px;
+  text-align: center;
+  margin: auto 0 16px;
+}
+.card-sample-stats b {
+  font-size: 17px;
+}
+.card-sample-stats small {
+  display: block;
+  font-size: 12px;
+  font-weight: 400;
+}
+.card-sample-stats b:first-child {
+  color: #73ffd0;
+}
+.card-sample-stats b:nth-child(3) {
+  color: #75f7ff;
+}
+.card-sample-stats b:nth-child(5) {
+  color: #ffda71;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .card-flow-rim {
+    animation: card-rim-flow 8s linear infinite;
+  }
+  .sc-curtain {
+    animation: curtain-glow 6s ease-in-out infinite alternate;
+  }
+  .sc-petal {
+    animation: petals-down 9s linear infinite;
+  }
+  .sc-petal:nth-child(even) {
+    animation-duration: 12s;
+  }
+  .sc-comet {
+    animation: comet-cross 5s ease-in infinite;
+  }
+  .sc-rain {
+    animation: neon-rain 1.15s linear infinite;
+  }
+  .sc-jelly {
+    animation: jelly-float 4s ease-in-out infinite alternate;
+  }
+  .sc-bubbles {
+    animation: bubble-rise 8s linear infinite;
+  }
+}
+@keyframes curtain-glow {
+  from {
+    opacity: 0.54;
+    transform: translate(-33px, -23px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(24px, 12px) skewX(-10deg);
+  }
+}
+@keyframes petals-down {
+  0% {
+    transform: translate(0, 0);
+  }
+  30% {
+    transform: translate(-49px, 143px);
+  }
+  66% {
+    transform: translate(-22px, 303px);
+  }
+  100% {
+    transform: translate(-108px, 477px);
+  }
+}
+@keyframes comet-cross {
+  0%,
+  40% {
+    transform: translate(0, 0);
+  }
+  89%,
+  100% {
+    transform: translate(-730px, 435px);
+  }
+}
+@keyframes neon-rain {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  22%,
+  80% {
+    opacity: 0.68;
+  }
+  to {
+    transform: translate(-34px, 130px);
+  }
+}
+@keyframes jelly-float {
+  from {
+    transform: translate(4px, 18px) rotate(7deg);
+  }
+  to {
+    transform: translate(-9px, -15px) rotate(-9deg);
+  }
+}
+@keyframes bubble-rise {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  30%,
+  75% {
+    opacity: 0.85;
+  }
+  to {
+    transform: translateY(-110px);
+  }
+}
+
+.player-card-skinned .card-scenery { content-visibility: auto; }

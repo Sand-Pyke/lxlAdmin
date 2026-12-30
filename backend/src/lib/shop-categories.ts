@@ -5,6 +5,7 @@ export type ShopCategory =
   | 'TITLE'
   | 'NAMEPLATE'
   | 'BACKGROUND'
+  | 'CARD_BACKGROUND'
   | 'CAREER_BACKGROUND'
   | 'FONT'
   | 'THEME'
@@ -15,6 +16,7 @@ export const SHOP_CATEGORIES: { value: ShopCategory; label: string; icon: string
   { value: 'TITLE', label: '称号', icon: '🏅' },
   { value: 'NAMEPLATE', label: '铭牌', icon: '🎖️' },
   { value: 'BACKGROUND', label: '背景', icon: '🌌' },
+  { value: 'CARD_BACKGROUND', label: '卡片背景', icon: '🎴' },
   { value: 'CAREER_BACKGROUND', label: '生涯背景', icon: '🛡️' },
   { value: 'FONT', label: '字体', icon: '🔤' },
   { value: 'THEME', label: '主题', icon: '🎨' },

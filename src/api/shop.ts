@@ -1,3 +1,4 @@
+import { findCardBackground } from './card-backgrounds.ts';
 import { findShopFont } from './shop-fonts.ts';
 import type { ShopItem } from './types';
 import { AVATAR_FRAMES } from '../data/avatar-frames.ts';
@@ -11,7 +12,7 @@ export const SHOP_CATEGORIES = [
   { value: 'TITLE', label: '称号' },
   { value: 'NAMEPLATE', label: '铭牌' },
   { value: 'BACKGROUND', label: '背景' },
-  { value: 'CARD_BACKGROUND', label: '卡片背景', builtInOnly: true },
+  { value: 'CARD_BACKGROUND', label: '卡片背景' },
   { value: 'CAREER_BACKGROUND', label: '生涯背景' },
   { value: 'FONT', label: '字体' },
   { value: 'ITEM_CARD', label: '道具卡' },
@@ -103,7 +104,7 @@ export function shopFormValues(item?: ShopItem): ShopForm {
           'custom'
         : item.category === 'CAREER_BACKGROUND'
           ? findCareerBackground(value)?.value || findCareerBackground(item.icon)?.value || ''
-          : ['TITLE', 'FONT'].includes(item.category)
+          : ['TITLE', 'FONT', 'CARD_BACKGROUND'].includes(item.category)
             ? value
             : '',
     dynamicBg: item.category === 'BACKGROUND' && value.startsWith('fx:') ? value.slice(3) : '',
@@ -121,7 +122,7 @@ function nullableInteger(value: number | null | undefined, min: number, name: st
 export function shopPayload(values: ShopForm, editing?: ShopItem) {
   const category = editing?.category || values.category;
   if (
-    !SHOP_CATEGORIES.some((item) => item.value === category && (editing || !item.builtInOnly)) &&
+    !SHOP_CATEGORIES.some((item) => item.value === category) &&
     !(editing && category === 'THEME')
   )
     throw new Error('请选择有效商品分类');
@@ -146,7 +147,14 @@ export function shopPayload(values: ShopForm, editing?: ShopItem) {
   };
   // Never send code/effectType/effectJson/groupCode or change a live item's category.
   if (!editing) body.category = category;
-  if (category === 'CARD_BACKGROUND') delete body.icon;
+  if (category === 'CARD_BACKGROUND') {
+    delete body.icon;
+    if (!editing) {
+      const preset = findCardBackground(values.effectValue);
+      if (!preset) throw new Error('请选择卡片背景样式');
+      body.effectValue = preset.value;
+    }
+  }
   if (editing) {
     body.stock = nullableInteger(values.stock, 0, '库存');
     body.enabled = values.enabled;

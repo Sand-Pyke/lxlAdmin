@@ -193,6 +193,9 @@ test('内置卡片背景允许改价和库存，不覆盖佩戴效果或创建�
     assert.equal(update.enabled, false);
     for (const key of ['category', 'icon', 'effectValue', 'effectJson', 'effectType', 'groupCode'])
       assert.equal(Object.hasOwn(update, key), false);
-    assert.throws(() => shopPayload(form), /有效商品分类/);
+    assert.equal(shopPayload(form).effectValue, value);
+    for (const effectValue of ['', 'unknown']) {
+      assert.throws(() => shopPayload({ ...form, effectValue }), /请选择卡片背景样式/);
+    }
   }
 });

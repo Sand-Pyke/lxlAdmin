@@ -298,6 +298,25 @@ test('mobile product editor fits the viewport', async ({ page }) => {
   });
 });
 
+test('新建卡片背景可预览并提交内置样式', async ({ page }) => {
+  let saved;
+  await page.route('**/api/admin/shop/create', async (route) => {
+    saved = route.request().postDataJSON();
+    await route.fulfill({ json: { msg: '已创建', item_id: 9901 } });
+  });
+  await login(page);
+  await page.getByRole('button', { name: '新建商品', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  await select(page, '商品分类', '卡片背景');
+  await select(page, '卡片背景样式', '动态 · 极光航线');
+  await expect(dialog.locator('svg.card-scenery')).toBeVisible();
+  await dialog.getByLabel('商品名称', { exact: true }).fill('测试极光');
+  await dialog.getByLabel('价格（冠军币）', { exact: true }).fill('250');
+  await dialog.getByRole('button', { name: '保存商品', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  expect(saved).toMatchObject({ category: 'CARD_BACKGROUND', effectValue: 'aurora' });
+});
+
 test('内置卡片背景显示中文分类并能保存价格', async ({ page }) => {
   const item = {
     id: 8773, category: 'CARD_BACKGROUND', name: '金顶破晓', icon: '', description: '静态',

@@ -32,6 +32,8 @@ import { AVATAR_FRAMES, SHOP_AVATAR_FRAME_PRESETS, findAvatarFrame } from '../da
 import { NAMEPLATE_STYLES, SHOP_NAMEPLATE_PRESETS, nameplateImage } from '../data/nameplates';
 import { DYNAMIC_BACKGROUNDS } from '../data/dynamic-backgrounds';
 import { findShopFont, SHOP_FONTS } from '../api/shop-fonts';
+import { CARD_BACKGROUNDS, findCardBackground } from '../api/card-backgrounds';
+import { CardBackgroundPreview } from './CardBackground';
 import { CAREER_BACKGROUNDS, findCareerBackground } from '../api/career-backgrounds';
 import { DEFAULT_TITLE_ICON, isUploadedTitleIcon, TITLE_ICONS } from '../api/title-icons';
 import { normalizeTitleBackground, titleForeground } from '../api/title-colors';
@@ -69,6 +71,9 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
   const titleBackground = normalizeTitleBackground(watchedTitleBackground ?? shopFormValues(item).titleBackground);
   const frame = Form.useWatch('avatarFrameStyle', form);
   const effect = Form.useWatch('effectValue', form);
+  const card = category === 'CARD_BACKGROUND'
+    ? findCardBackground(item ? shopFormValues(item).effectValue : effect)
+    : undefined;
   const font = category === 'FONT' ? findShopFont(effect) : undefined;
   const name = Form.useWatch('name', form);
   const dynamic = Form.useWatch('dynamicBg', form);
@@ -191,7 +196,7 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
                 virtual={false}
                 disabled={Boolean(item)}
                 options={[
-                  ...SHOP_CATEGORIES.filter((entry) => !entry.builtInOnly || item?.category === entry.value),
+                  ...SHOP_CATEGORIES,
                   ...(item?.category === 'THEME'
                     ? [{ value: 'THEME', label: '主题（历史商品）' }]
                     : []),
@@ -328,6 +333,15 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
             <Select options={SHOP_FONTS} placeholder="请选择字体样式" />
           </Form.Item>
         )}
+        {category === 'CARD_BACKGROUND' && !item && (
+          <Form.Item name="effectValue" label="卡片背景样式"
+            rules={[{ required: true, message: '请选择卡片背景样式' }]}>
+            <Select virtual={false} placeholder="请选择卡片背景样式" options={CARD_BACKGROUNDS.map((style) => ({
+              value: style.value,
+              label: (style.animated ? '动态 · ' : '静态 · ') + style.label,
+            }))} />
+          </Form.Item>
+        )}
         {category === 'CAREER_BACKGROUND' && (
           <Form.Item
             name="effectValue"
@@ -432,7 +446,11 @@ export default function ShopEditor({ item, onClose }: { item?: ShopItem; onClose
           aria-label="商品预览"
         >
           {category === 'CARD_BACKGROUND' ? (
-            <span>选手卡片使用内置背景，保存后保留原样式。</span>
+            card ? (
+              <CardBackgroundPreview full value={card.value} />
+            ) : (
+              <span>{item ? '保存后保留原样式。' : '选择样式后可预览选手卡片'}</span>
+            )
           ) : font ? (
             <span style={{ fontFamily: font.family, fontSize: 22 }}>峡谷冠军联赛 · LXL 123</span>
           ) : category === 'AVATAR_FRAME' && frameTemplate ? (

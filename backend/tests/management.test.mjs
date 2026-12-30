@@ -154,6 +154,24 @@ test('media paths cannot escape the configured asset root', () => {
   assert.ok(safeAssetPath('/assets', ['rank', 'Diamond.png']));
 });
 
+test('新建卡片背景校验用户端支持的样式并保存佩戴效果', async () => {
+  const rows = [];
+  const shop = sourceLoader({ shopItem: { create: async ({ data }) => {
+    rows.push(data);
+    return { id: rows.length };
+  } } })('server/shop.ts');
+  const { CARD_BACKGROUNDS } = await import('../../src/api/card-backgrounds.ts');
+  const body = { category: 'CARD_BACKGROUND', name: '选手卡', price: 150 };
+  for (const { value } of CARD_BACKGROUNDS) {
+    await shop.adminCreateShopItem({ ...body, effectValue: value });
+    assert.equal(rows.at(-1).effectType, 'DECORATION');
+    assert.deepEqual(JSON.parse(rows.at(-1).effectJson), { type: 'card_background', value });
+  }
+  await assert.rejects(shop.adminCreateShopItem(body), /卡片背景样式/);
+  await assert.rejects(shop.adminCreateShopItem({ ...body, effectValue: 'invalid' }), /卡片背景样式/);
+  assert.equal(rows.length, 10);
+});
+
 test('management shop listing reads shared data without bootstrap or legacy repairs', async () => {
   const existing = [{ id: 7, name: 'existing item' }];
   const db = { shopItem: { findMany: async () => existing } };
