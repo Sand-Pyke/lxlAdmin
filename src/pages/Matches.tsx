@@ -33,12 +33,7 @@ type MatchForm = MatchFormatValues & {
 };
 
 function todayBeijing(): string {
-  const now = new Date();
-  const beijing = new Date(now.getTime() + now.getTimezoneOffset() * 60000 + 8 * 3600000);
-  const year = beijing.getUTCFullYear();
-  const month = String(beijing.getUTCMonth() + 1).padStart(2, '0');
-  const day = String(beijing.getUTCDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Shanghai' });
 }
 export default function Matches() {
   const viewer = useViewer();

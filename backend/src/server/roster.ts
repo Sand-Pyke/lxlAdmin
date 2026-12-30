@@ -16,7 +16,7 @@ import { statusStillBlocked } from '@/server/permissions';
 import { awardHeroProtectionCard } from '@/server/hero-protection';
 import { settleMarketsForRegularScore } from '@/server/market-settlement';
 import { rewardLiveStreamers } from '@/server/stream-rewards';
-import { streamWindow } from '@/server/live-streams';
+import { regularStreamDate, streamWindow } from '@/server/live-streams';
 import { distributeMatchPrizes } from '@/server/prize';
 import {
   activeMatchTeamWhere,
@@ -421,7 +421,7 @@ async function rewardRegularStreamRound(
 ) {
   const now = new Date();
   const { start, end } = streamWindow(now);
-  const date = match.date ?? match.createdAt;
+  const date = regularStreamDate(match);
   const { roundNo, teamOneId, teamTwoId, scoreOne, scoreTwo } = result;
   if (match.status !== 'LIVE' || date < start || date >= end) return;
   if (!isValidBoScore(boForRound(match.bo, roundNo, match.roundFormats), scoreOne, scoreTwo))

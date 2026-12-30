@@ -18,6 +18,16 @@ export function streamWindow(now: Date) {
   return { ...today, start, midnight: today.start };
 }
 
+// 旧管理端凌晨建赛会默认排到前一天。仅修正这一日偏差，不延长旧赛事的结算窗口。
+export function regularStreamDate({ date, createdAt }: { date: Date | null; createdAt: Date }) {
+  if (!date) return createdAt;
+  if (createdAt > date) {
+    const nextDay = streamDay(date).end;
+    if (createdAt >= nextDay && createdAt < streamDay(nextDay).end) return createdAt;
+  }
+  return date;
+}
+
 export function streamRoomStatus(
   room: { mode: 'AUTO' | 'LIVE' | 'OFFLINE'; manualDay: string | null },
   day: string,
@@ -78,7 +88,8 @@ export async function listStreamRooms(now = new Date()) {
         teamId: { not: null },
         match: {
           status: 'LIVE',
-          OR: [{ date: regularDate }, { date: null, createdAt: regularDate }],
+          OR: [{ date: regularDate }, { date: null, createdAt: regularDate },
+            { date: { lt: start }, createdAt: regularDate }],
         },
       },
       select: { userId: true, match: { select: { date: true, createdAt: true } } },
@@ -106,7 +117,10 @@ export async function listStreamRooms(now = new Date()) {
   function add(userId: number, date: Date) {
     if (!participants.has(userId) || date >= midnight) participants.set(userId, date);
   }
-  for (const signup of regular) add(signup.userId, signup.match.date ?? signup.match.createdAt);
+  for (const signup of regular) {
+    const date = regularStreamDate(signup.match);
+    if (date >= start && date < end) add(signup.userId, date);
+  }
   for (const match of season) {
     for (const id of seasonStreamPlayers(match)) add(id, match.scheduledAt);
   }
