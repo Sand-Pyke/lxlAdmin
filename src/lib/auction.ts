@@ -1,3 +1,7 @@
+// Older rooms store the playing captain's lane. Managers never occupy a lane.
+export const MANAGER = "MANAGER";
+export const seats = (r: Room) => (r.captain === MANAGER ? 5 : 4);
+export const budget = (r: Room) => (r.captain === MANAGER ? 125 : 100);
 export const lanes = ["TOP", "JUG", "MID", "ADC", "SUP"];
 export const laneName: Record<string, string> = {
   TOP: "上单",
@@ -77,7 +81,7 @@ export function room(name: string, size: number, captain: string, players: Playe
 export const captains = (r: Room) => r.players.filter((x) => x.role === r.captain);
 export const members = (r: Room, t: number) => r.deals.filter((d) => d.team === t);
 export const balance = (r: Room, t: number) =>
-  100 - members(r, t).reduce((v, d) => v + d.amount, 0);
+  budget(r) - members(r, t).reduce((v, d) => v + d.amount, 0);
 export const get = (r: Room, id: number) => r.players.find((x) => x.id === id)!;
 export const pool = (r: Room) =>
   r.deals.filter((d) => !d.team && !r.deals.some((a) => a.id === d.id && a.team));
@@ -86,23 +90,39 @@ export const remaining = (r: Room) =>
 export const lane = (r: Room) =>
   lanes.find(
     (l) =>
-      l !== r.captain &&
-      r.players.some((p) => p.role === l && !r.deals.some((d) => d.id === p.id && d.team)),
+      l !== r.captain && r.deals.filter((d) => d.team && get(r, d.id).role === l).length < r.size,
   );
-export const available = (r: Room) => remaining(r).filter((p) => p.role === lane(r));
+export const available = (r: Room) => {
+  const role = lane(r);
+  return remaining(r).filter((p) => p.role === role);
+};
 export const leading = (r: Room) =>
   r.active && r.bids.at(-1)?.lot === r.lot ? r.bids.at(-1) : undefined;
 export function maximum(r: Room, t: number) {
   const roster = members(r, t);
   if (
     !captains(r).some((x) => x.id === t) ||
-    roster.length >= 4 ||
+    roster.length >= seats(r) ||
     roster.some((d) => get(r, d.id).role === lane(r))
   )
     return 0;
-  return Math.min(60, balance(r, t) - 10 * (3 - roster.length));
+  return Math.min(60, balance(r, t) - 10 * (seats(r) - 1 - roster.length));
 }
 export function ready(r: Room) {
+  if (r.captain === MANAGER) {
+    const teams = captains(r);
+    return (
+      [6, 8].includes(r.size) &&
+      teams.length === r.size &&
+      new Set(teams.map((t) => t.teamId)).size === r.size &&
+      teams.every((t) => t.team && t.logo && t.teamId) &&
+      lanes.every((l) => r.players.filter((p) => p.role === l).length >= r.size) &&
+      r.players.every(
+        (p) =>
+          p.role === MANAGER || (lanes.includes(p.role) && Array.from(p.intro.trim()).length >= 5),
+      )
+    );
+  }
   return (
     [6, 8].includes(r.size) &&
     lanes.includes(r.captain) &&
@@ -132,7 +152,10 @@ function complete(r: Room, now: number, pick: (n: number) => number) {
     );
     r.auto = false;
   }
-  r.next = r.auto || (available(r).length === 1 && !pool(r).length) ? now + 3500 : 0;
+  r.next =
+    r.auto || (available(r).length === 1 && !pool(r).some((d) => get(r, d.id).role === lane(r)))
+      ? now + 3500
+      : 0;
 }
 function close(r: Room, now: number, pick: (n: number) => number) {
   const b = leading(r);
@@ -239,9 +262,17 @@ export function operate(
       teams = captains(r).filter((t) => maximum(r, t.id) > 0);
     r.lot++;
     r.next = 0;
-    if (!list.length || teams.length === 1) {
-      const ids = shuffle(list.length ? list.map((x) => x.id) : pool(r).map((x) => x.id), pick);
-      check(ids.length === teams.length, "流拍人数与空位不符");
+    if (!list.length || (teams.length === 1 && (r.captain !== MANAGER || list.length === 1))) {
+      const role = lane(r);
+      const ids = shuffle(
+        list.length
+          ? list.map((x) => x.id)
+          : pool(r)
+              .filter((d) => get(r, d.id).role === role)
+              .map((d) => d.id),
+        pick,
+      );
+      check(teams.length > 0 && ids.length >= teams.length, "流拍人数与空位不符");
       teams.forEach((t, i) =>
         r.deals.push({
           id: ids[i],

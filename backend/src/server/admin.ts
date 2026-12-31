@@ -128,7 +128,7 @@ async function updateMatchSignupRanks(
   if (match.status !== 'CREATED') throw badRequest('赛事已开始，报名段位限制不可再修改');
   if (limits.minSignupRank || limits.maxSignupRank) {
     const signups = await tx.matchSignup.findMany({
-      where: { matchId: match.id },
+      where: { matchId: match.id, mainPosition: { not: 'MANAGER' } },
       select: { rankAtSignup: true, user: { select: { profile: { select: { rank: true } } } } },
     });
     if (
@@ -164,9 +164,9 @@ export async function createMatch(adminId: number, body: Record<string, unknown>
       ? await parseSignupPassword(body.signup_password)
       : null;
   const round = asText(body.round) || '常规赛';
-  const captainPosition = asText(body.captain_position);
-  if (format.bo === '竞拍模式' && !captainPosition) throw badRequest('请选择竞拍队长分路');
-  if (captainPosition && !isPosition(captainPosition)) throw badRequest('队长分路不合法');
+  const captainPosition = format.bo === '竞拍模式' ? 'MANAGER' : asText(body.captain_position);
+  if (format.bo !== '竞拍模式' && captainPosition && !isPosition(captainPosition))
+    throw badRequest('队长分路不合法');
 
   const nameKey = name.slice(0, 100);
   if (await prisma.match.findFirst({ where: { name: nameKey } })) {
@@ -241,7 +241,11 @@ export async function updateMatch(
     }
     const captainPosition =
       body.captain_position === undefined ? match.captainPosition : asText(body.captain_position);
-    if (body.captain_position !== undefined && captainPosition && !isPosition(captainPosition))
+    if (
+      captainPosition !== match.captainPosition &&
+      captainPosition &&
+      !isPosition(captainPosition)
+    )
       throw badRequest('队长分路不合法');
     if (match.bo === '竞拍模式' && captainPosition !== match.captainPosition)
       throw badRequest('竞拍赛事创建后不能更换队长分路');
@@ -626,6 +630,7 @@ export async function loadTeamsBoard(matchId: number) {
     where: { id: matchId },
     relationLoadStrategy: 'join',
     include: {
+      auctionRoom: { select: { matchId: true } },
       teams: { orderBy: [{ sortOrder: 'asc' }, { id: 'asc' }] },
       signups: {
         orderBy: [{ positionOrder: 'asc' }, { id: 'asc' }],
@@ -731,6 +736,7 @@ export async function loadTeamsBoard(matchId: number) {
       use_fee: useFee,
       champion_team_id: match.championTeamId,
       captain_position: match.captainPosition,
+      auction_locked: Boolean(match.auctionRoom),
       first_draft_round: match.status === 'CREATED' && !match.feeCardFirstRoundDone,
       bo: match.bo || 'BO1',
       custom_team_count: match.customTeamCount,

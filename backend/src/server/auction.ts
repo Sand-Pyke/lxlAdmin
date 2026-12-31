@@ -2,6 +2,7 @@ import { randomInt } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
+  MANAGER,
   advance,
   operate,
   bid,
@@ -30,6 +31,7 @@ async function lobby(db: DB, matchId: number, stats: boolean) {
     where: { matchId, isWaitlisted: false },
     orderBy: { id: "asc" },
     include: {
+      ownedTeam: { select: { id: true } },
       user: {
         select: {
           avatarFrame: true,
@@ -90,22 +92,31 @@ async function lobby(db: DB, matchId: number, stats: boolean) {
         recent: games.slice(0, 5).map((g) => g.result === "win"),
         team: p.captainTeamName,
         logo: p.captainTeamLogo,
-        teamId: p.teamId || 0,
+        teamId: p.ownedTeam?.id ?? p.teamId ?? 0,
       };
     }),
   );
 }
 async function publish(tx: DB, matchId: number, r: Room) {
   const teams = await tx.team.findMany({ where: { matchId, captainSignupId: { not: null } } });
+  const current = await tx.matchSignup.findMany({
+    where: { matchId, isWaitlisted: false },
+    select: { id: true, mainPosition: true },
+  });
+  const roles = new Map(current.map((p) => [p.id, p.mainPosition]));
   check(
     teams.length === r.size &&
-      (await tx.matchSignup.count({ where: { matchId, isWaitlisted: false } })) === r.size * 5,
+      current.length === r.players.length &&
+      r.players.every((p) => roles.get(p.id) === p.role),
     "名单已变更，请核对",
   );
   for (const [i, id] of r.order.entries()) {
     const c = get(r, id),
       teamId = c.teamId;
-    const lineup = [c, ...members(r, id).map((d) => get(r, d.id))];
+    const lineup = [
+      ...(r.captain === MANAGER ? [] : [c]),
+      ...members(r, id).map((d) => get(r, d.id)),
+    ];
     check(
       teams.some((t) => t.id === teamId && t.captainSignupId === id) &&
         lineup.length === 5 &&
@@ -128,7 +139,12 @@ async function publish(tx: DB, matchId: number, r: Room) {
   }
   await tx.match.update({
     where: { id: matchId },
-    data: { status: "LIVE", teamCount: r.size, feeCardFirstRoundDone: true },
+    data: {
+      status: "LIVE",
+      playerCount: r.size * 5,
+      teamCount: r.size,
+      feeCardFirstRoundDone: true,
+    },
   });
 }
 const timers = new Map<number, ReturnType<typeof setTimeout>>();

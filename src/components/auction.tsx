@@ -2,6 +2,9 @@
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import {
   balance,
+  budget,
+  seats,
+  MANAGER,
   captains,
   get,
   lane,
@@ -98,13 +101,21 @@ function Squads({ r, me }: { r: Room; me: number }) {
             <details
               key={c.id}
               className="aq-team"
-              open={(deals.length > 0 && deals.length < 4) || me === c.id}
+              open={(deals.length > 0 && deals.length < seats(r)) || me === c.id}
             >
               <summary>
-                {face(c, true)} <b>{c.team}</b>
-                <span>{deals.length === 4 ? "✓ 满员" : deals.length + 1 + "/5"}</span>{" "}
+                {face(c, true)} <b>{c.team || c.name}</b>
+                <span>
+                  {deals.length === seats(r) ? "✓ 满员" : deals.length + (5 - seats(r)) + "/5"}
+                </span>{" "}
                 <em>余 {balance(r, c.id)}</em>
               </summary>
+              {r.captain === MANAGER && (
+                <div>
+                  <small>队长</small>
+                  <span>{c.name}</span>
+                </div>
+              )}
               {lanes.map((role) => {
                 const d = deals.find((x) => get(r, x.id).role === role);
                 return (
@@ -154,7 +165,10 @@ function Report({ r }: { r: Room }) {
           <tbody>
             {r.order.map((id) => (
               <tr key={id}>
-                <th>{get(r, id).team}</th>
+                <th>
+                  {get(r, id).team}
+                  {r.captain === MANAGER && <em>队长 · {get(r, id).name}</em>}
+                </th>
                 {lanes.map((l) => {
                   const d = members(r, id).find((x) => get(r, x.id).role === l);
                   return (
@@ -167,7 +181,7 @@ function Report({ r }: { r: Room }) {
                   );
                 })}
                 <td>
-                  {100 - balance(r, id)} / {balance(r, id)}
+                  {budget(r) - balance(r, id)} / {balance(r, id)}
                 </td>
               </tr>
             ))}
@@ -357,7 +371,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
     role = lane(r),
     p = get(r, r.active),
     list = available(r),
-    lost = pool(r),
+    lost = pool(r).filter((d) => get(r, d.id).role === role),
     sold = r.deals.filter((d) => d.team),
     lastDeal = r.deals.at(-1);
   const flash = lastDeal && !p && now - lastDeal.time < 3100 && !r.finished;
@@ -405,7 +419,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
         <a href={"/matches/" + id}>‹ 返回赛事</a>
         <b>{r.name}</b>
         <span>
-          已入队 {sold.length} / {r.size * 4}
+          已入队 {sold.length} / {r.size * seats(r)}
         </span>
         <small style={{ color: online ? "#6de5be" : "#ffa770" }}>
           {online ? "● 已连接" : "重连中"}
@@ -561,18 +575,25 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                       </h2>
                       <p>
                         {!rev
-                          ? "正式报名 " +
-                            r.players.length +
-                            " / " +
-                            r.size * 5 +
-                            "　·　" +
-                            laneName[r.captain] +
-                            " 担任队长"
+                          ? r.captain === MANAGER
+                            ? "竞拍池 " +
+                              (r.players.length - teams.length) +
+                              " 人 · 队长已建队 " +
+                              teams.filter((t) => t.teamId).length +
+                              "/" +
+                              r.size
+                            : "正式报名 " +
+                              r.players.length +
+                              " / " +
+                              r.size * 5 +
+                              "　·　" +
+                              laneName[r.captain] +
+                              " 担任队长"
                           : list.length
                             ? "本路剩余 " + list.length + " 名选手，等待翻牌"
                             : "随机分配至空缺战队，每人 10 金"}
                       </p>
-                      <p>每队 100 金　·　10 金起拍　·　60 金封顶</p>
+                      <p>每队 {budget(r)} 金　·　10 金起拍　·　60 金封顶</p>
                       {lastDeal && (
                         <p>
                           上轮{lastDeal.kind}　{get(r, lastDeal.id).name}{" "}
@@ -602,7 +623,8 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     btn(
                       !list.length
                         ? "抽签处理流拍"
-                        : list.length === 1 && !lost.length
+                        : list.length === 1 &&
+                            (!lost.length || teams.filter((t) => maximum(r, t.id) > 0).length === 1)
                           ? "底价自动补位"
                           : "开始竞拍",
                       "start",
@@ -682,7 +704,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
           <div className="aq-seats" style={{ "--n": r.size } as CSSProperties}>
             {teams.map((t) => {
               const lead = b?.team === t.id,
-                full = members(r, t.id).length === 4;
+                full = members(r, t.id).length === seats(r);
               return (
                 <div key={t.id} className={lead ? "leader" : maximum(r, t.id) ? "" : "inactive"}>
                   {face(t)}

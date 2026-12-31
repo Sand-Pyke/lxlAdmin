@@ -134,7 +134,10 @@ export async function distributeMatchPrizes(matchId: number) {
 
   const [rounds, teams, signups] = await Promise.all([
     prisma.matchRound.findMany({ where: { matchId }, orderBy: { roundNo: 'asc' } }),
-    prisma.team.findMany({ where: { matchId }, select: { id: true } }),
+    prisma.team.findMany({
+      where: { matchId },
+      select: { id: true, captainSignup: { select: { mainPosition: true, userId: true } } },
+    }),
     prisma.matchSignup.findMany({
       where: { matchId, teamId: { not: null }, isWaitlisted: false },
       select: { userId: true, teamId: true },
@@ -148,6 +151,16 @@ export async function distributeMatchPrizes(matchId: number) {
   }
 
   const recipients: PrizeRecipient[] = [];
+  // Award the manager once, without creating a player appearance or placement.
+  if (match.bo === '竞拍模式') {
+    const included = new Set(signups.map((s) => s.userId));
+    for (const { id, captainSignup: c } of teams) {
+      if (c?.mainPosition === 'MANAGER' && !included.has(c.userId)) {
+        signups.push({ teamId: id, userId: c.userId });
+        included.add(c.userId);
+      }
+    }
+  }
   for (const signup of signups) {
     const place = placeByTeam.get(signup.teamId!);
     const amount = place != null ? (pool[place] ?? 0) : 0;

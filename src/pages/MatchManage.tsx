@@ -1,3 +1,4 @@
+import AuctionManagers from '../components/AuctionManagers';
 import { useCallback, useState } from 'react';
 import MatchRegroup from '../components/MatchRegroup';
 import {
@@ -342,7 +343,11 @@ export default function MatchManage() {
                 />
                 <Tag>{board.match.round || '未设置阶段'}</Tag>
                 {board.match.captain_position ? (
-                  <Tag color="gold">队长分路：{label(board.match.captain_position)}</Tag>
+                  <Tag color="gold">
+                    {board.match.captain_position === 'MANAGER'
+                      ? '独立竞拍队长 · 每队 125 金'
+                      : '队长分路：' + label(board.match.captain_position)}
+                  </Tag>
                 ) : null}
                 <Typography.Text type="secondary">{dateText(board.match.date)}</Typography.Text>
               </Space>
@@ -533,6 +538,9 @@ export default function MatchManage() {
                 </Typography.Text>
               </Space>
 
+              {board.match.captain_position === 'MANAGER' && (
+                <AuctionManagers board={board} refresh={() => boardQuery.refetch()} />
+              )}
               {board.teams.length ? (
                 <Space wrap>
                   {board.teams.map((team) => (
@@ -548,7 +556,9 @@ export default function MatchManage() {
               ) : (
                 <Typography.Text type="secondary">
                   {board.match.bo === '竞拍模式'
-                    ? '等待竞拍队长报名。'
+                    ? board.match.captain_position === 'MANAGER'
+                      ? '指定队长后，请队长在赛事页设置队名和队标。'
+                      : '等待竞拍队长报名。'
                     : '尚未创建队伍，请先进行大屏选人。'}
                 </Typography.Text>
               )}
@@ -642,7 +652,11 @@ export default function MatchManage() {
                   <Typography.Text>{board.match.bo}</Typography.Text>
                 </Form.Item>
               )}
-              <Form.Item name="captain_position" label="队长分路">
+              <Form.Item
+                hidden={board.match.captain_position === 'MANAGER'}
+                name="captain_position"
+                label="队长分路"
+              >
                 <Select
                   disabled={board.match.bo === '竞拍模式'}
                   options={[

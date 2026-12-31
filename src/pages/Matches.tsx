@@ -228,11 +228,7 @@ export default function Matches() {
           <Form.Item name="date" label="排期日期（北京时间，固定 19:30 开赛）">
             <Input type="date" />
           </Form.Item>
-          <Form.Item
-            name="captain_position"
-            label={auctionMode ? '竞拍队长分路' : '队长分路'}
-            rules={[{ required: auctionMode, message: '请选择竞拍队长分路' }]}
-          >
+          <Form.Item name="captain_position" hidden={auctionMode} label="队长分路">
             <Select
               options={[
                 { value: '', label: '不限定分路' },

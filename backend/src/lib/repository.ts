@@ -223,6 +223,8 @@ export async function signupForMatch(matchId: number, userId: number, options: S
           if (rankError) throw badRequest(rankError);
         }
         const position = options.mainPosition ?? profile?.mainPosition ?? 'FILL';
+        if (match.captainPosition === 'MANAGER' && !POSITION_OPTIONS.includes(position))
+          throw badRequest('请选择五个参赛位置之一，竞拍队长由后台指定');
         if (options.useFeeCard) {
           throw badRequest(
             match.allowItemCards === false
@@ -246,7 +248,10 @@ export async function signupForMatch(matchId: number, userId: number, options: S
           if (!isPresetTeamLogo(teamLogo) && !options.uploadedLogo) throw badRequest('队标无效');
           await assertUniqueCaptainName(tx, matchId, teamName);
         }
-        const positionLimit = matchTeamLimit(match.bo, match.customTeamCount);
+        const positionLimit =
+          match.captainPosition === 'MANAGER'
+            ? null
+            : matchTeamLimit(match.bo, match.customTeamCount);
         const positionSignupCount = positionLimit
           ? await tx.matchSignup.count({
               where: {
@@ -313,6 +318,7 @@ export async function removeSignupAndPromote(signupId: number) {
         auctionRoom: { select: { matchId: true } },
       },
     });
+    if (signup.mainPosition === 'MANAGER') throw badRequest('请在后台竞拍队长管理中移除队长');
     if (match?.auctionRoom) throw badRequest('竞拍名单已锁定');
     if (match?.status === 'CREATED') {
       await tx.matchHeroProtection.deleteMany({
@@ -373,6 +379,7 @@ export async function rebalanceSignupWaitlist(matchId: number, db: Prisma.Transa
     where: { id: matchId },
     select: { captainPosition: true, bo: true, customTeamCount: true, name: true },
   });
+  if (match.captainPosition === 'MANAGER') return { promoted: 0, demoted: 0 };
   const positionLimit = matchTeamLimit(match.bo, match.customTeamCount);
 
   const signups = await db.matchSignup.findMany({

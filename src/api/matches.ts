@@ -208,6 +208,7 @@ export type BoardSign = {
   team_pos: string;
   pos_order: number;
   is_captain: boolean;
+  captain_team_ready?: boolean;
   can_substitute: boolean;
   fee: number;
   fee_card_active?: boolean;
@@ -232,6 +233,7 @@ export type MatchBoard = {
     total_rounds: number;
     champion_team_id: number | null;
     captain_position: string;
+    auction_locked?: boolean;
     custom_team_count?: number;
     round_formats?: string[];
     min_signup_rank?: string;

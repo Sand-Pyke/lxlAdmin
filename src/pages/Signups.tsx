@@ -133,55 +133,65 @@ export default function Signups() {
                 render: (value) => (value === 'season' ? '战队赛' : '常规赛'),
               },
               { title: '段位', dataIndex: 'rank', render: (value) => value || '未设置' },
-              { title: '分路', dataIndex: 'main_pos', render: label },
+              {
+                title: '分路',
+                dataIndex: 'main_pos',
+                render: (value) => (value === 'MANAGER' ? '不上场' : label(value)),
+              },
               {
                 title: '报名身份',
-                render: (_, row) => (
-                  <Space>
-                    <Tag bordered={false} color={row.is_waitlisted ? 'gold' : 'green'}>
-                      {row.is_waitlisted ? '候补' : '正式'}
-                    </Tag>
-                    {row.is_captain && <Tag bordered={false}>队长</Tag>}
-                  </Space>
-                ),
+                render: (_, row) =>
+                  row.main_pos === 'MANAGER' ? (
+                    <Tag color="gold">竞拍队长</Tag>
+                  ) : (
+                    <Space>
+                      <Tag bordered={false} color={row.is_waitlisted ? 'gold' : 'green'}>
+                        {row.is_waitlisted ? '候补' : '正式'}
+                      </Tag>
+                      {row.is_captain && <Tag bordered={false}>队长</Tag>}
+                    </Space>
+                  ),
               },
               {
                 title: '操作',
-                render: (_, row) => (
-                  <Space wrap size={4}>
-                    {can(viewer, 'signups.position') &&
-                      (row.source === 'match' || viewer.is_core_admin) && (
-                        <Button
-                          type="link"
-                          onClick={() => {
-                            positionForm.setFieldsValue({
-                              main_pos: POSITION_OPTIONS.includes(row.main_pos)
-                                ? row.main_pos
-                                : 'TOP',
-                              role: row.team_role === 'SUB' ? 'SUB' : 'STARTER',
-                            });
-                            setPositionRow(row);
-                          }}
+                render: (_, row) =>
+                  row.main_pos === 'MANAGER' ? (
+                    '请在赛事管理调整'
+                  ) : (
+                    <Space wrap size={4}>
+                      {can(viewer, 'signups.position') &&
+                        (row.source === 'match' || viewer.is_core_admin) && (
+                          <Button
+                            type="link"
+                            onClick={() => {
+                              positionForm.setFieldsValue({
+                                main_pos: POSITION_OPTIONS.includes(row.main_pos)
+                                  ? row.main_pos
+                                  : 'TOP',
+                                role: row.team_role === 'SUB' ? 'SUB' : 'STARTER',
+                              });
+                              setPositionRow(row);
+                            }}
+                          >
+                            更换位置
+                          </Button>
+                        )}
+                      {can(
+                        viewer,
+                        row.source === 'season' ? 'signups.season.cancel' : 'signups.cancel',
+                      ) ? (
+                        <Popconfirm
+                          title={`取消 ${row.username} 的报名？`}
+                          description="取消后可能触发候补递补，请核对赛事和选手。"
+                          onConfirm={() => cancel.mutateAsync(row).catch(() => undefined)}
                         >
-                          更换位置
-                        </Button>
-                      )}
-                    {can(
-                      viewer,
-                      row.source === 'season' ? 'signups.season.cancel' : 'signups.cancel',
-                    ) ? (
-                      <Popconfirm
-                        title={`取消 ${row.username} 的报名？`}
-                        description="取消后可能触发候补递补，请核对赛事和选手。"
-                        onConfirm={() => cancel.mutateAsync(row).catch(() => undefined)}
-                      >
-                        <Button type="link" danger disabled={cancel.isPending}>
-                          取消报名
-                        </Button>
-                      </Popconfirm>
-                    ) : null}
-                  </Space>
-                ),
+                          <Button type="link" danger disabled={cancel.isPending}>
+                            取消报名
+                          </Button>
+                        </Popconfirm>
+                      ) : null}
+                    </Space>
+                  ),
               },
             ]}
           />

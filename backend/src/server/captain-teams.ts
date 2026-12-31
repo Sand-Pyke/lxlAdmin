@@ -182,6 +182,8 @@ export async function syncCaptainTeams(tx: Prisma.TransactionClient, matchId: nu
             draftOrder: (max._max.draftOrder ?? 0) + 1,
           },
         });
+    // Ownership uses Team.captainSignupId only. teamId is reserved for competitors.
+    if (match.captainPosition === 'MANAGER') continue;
     if (
       sign.teamId !== team.id ||
       (match.captainPosition && (sign.teamPosition !== sign.mainPosition || !sign.isCaptain))

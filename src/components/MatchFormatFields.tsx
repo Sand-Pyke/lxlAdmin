@@ -54,7 +54,7 @@ export function MatchFormatFields({
             if (v === '竞拍模式') {
               form.setFieldsValue({
                 custom_team_count: 8,
-                captain_position: 'SUP',
+                captain_position: '',
                 use_fee: false,
               });
             }
@@ -84,12 +84,12 @@ export function MatchFormatFields({
           name="custom_team_count"
           label="竞拍规模"
           rules={[{ required: true }, { type: 'enum', enum: [6, 8], message: '请选择六队或八队' }]}
-          extra="请指定队长分路。每队 100 金，10 金起拍，单人上限 60 金。全程 BO3，决赛 BO5，禁用费用与道具卡。"
+          extra="创建后在赛事管理指定队长。五路不限报名人数，每队 125 金，10 金起拍，60 金封顶。全程 BO3，决赛 BO5，禁用费用与道具卡。"
         >
           <Select
             options={[6, 8].map((value) => ({
               value,
-              label: value + ' 队 · ' + value * 5 + ' 人',
+              label: value + ' 队 · ' + value * 5 + ' 名上场选手 + ' + value + ' 名队长',
             }))}
           />
         </Form.Item>
