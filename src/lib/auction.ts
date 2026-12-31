@@ -1,7 +1,7 @@
 // Older rooms store the playing captain's lane. Managers never occupy a lane.
 export const MANAGER = "MANAGER";
 export const seats = (r: Room) => (r.captain === MANAGER ? 5 : 4);
-export const budget = (r: Room) => (r.captain === MANAGER ? 125 : 100);
+export const budget = (_r: Room) => 100;
 export const lanes = ["TOP", "JUG", "MID", "ADC", "SUP"];
 export const laneName: Record<string, string> = {
   TOP: "上单",

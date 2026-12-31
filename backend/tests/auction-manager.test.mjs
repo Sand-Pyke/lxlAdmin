@@ -49,7 +49,7 @@ for (const size of [6, 8])
     test(size + ' 队超额报名，' + (pass ? '全部流拍按分路随机补位' : '满员停止、保留底价'), () => {
       const r = setup(size);
       const first = captains(r)[0].id;
-      assert.equal(balance(r, first), 125);
+      assert.equal(balance(r, first), 100);
       for (let lot = 0; lane(r); lot++) {
         assert.ok(lot < 70);
         const next = available(r).at(-1);
@@ -60,7 +60,7 @@ for (const size of [6, 8])
         else {
           const c = captains(r).find((t) => maximum(r, t.id) > 0);
           const amount = maximum(r, c.id);
-          assert.equal(amount, [60, 35, 10, 10, 10][members(r, c.id).length]);
+          assert.equal(amount, [60, 10, 10, 10, 10][members(r, c.id).length]);
           bid(r, c.id, r.lot, amount, r.opens, last);
           if (r.active) operate(r, 'sell', r.opens, last);
         }
@@ -69,7 +69,7 @@ for (const size of [6, 8])
       assert.equal(r.lot, pass ? (size + 3) * 5 : size * 5);
       assert.equal(new Set(r.deals.filter((d) => d.team).map((d) => d.id)).size, size * 5);
       for (const t of captains(r)) {
-        assert.equal(balance(r, t.id), pass ? 75 : 0);
+        assert.equal(balance(r, t.id), pass ? 50 : 0);
         assert.deepEqual(
           members(r, t.id).map((d) => get(r, d.id).role),
           lanes,
