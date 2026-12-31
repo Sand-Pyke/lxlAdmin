@@ -104,6 +104,8 @@ model User {
   titleInventoryId      Int?
   /// 当前报名铭牌对应的背包记录；仅未过期、未删除且属于本人的铭牌生效。
   nameplateInventoryId  Int?
+  cardBackgroundInventoryId Int? @unique
+  cardBackground UserInventory? @relation("EquippedCardBackground", fields: [cardBackgroundInventoryId], references: [id], onDelete: SetNull)
   /// 核心管理员是否在选手卡片/排行榜等公开榜单中隐藏自己。
   hiddenFromPlayers   Boolean                       @default(false)
   importToken           String                        @unique @default(cuid())
@@ -949,6 +951,7 @@ model ShopOrder {
 
 /// 背包（装扮类道具实例）。
 model UserInventory {
+  cardBackgroundOwner User? @relation("EquippedCardBackground")
   id        Int      @id @default(autoincrement())
   userId    Int
   itemId    Int

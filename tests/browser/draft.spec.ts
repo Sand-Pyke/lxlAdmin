@@ -358,3 +358,31 @@ test('a missing music endpoint uses legacy tracks and music failures do not prev
   await page.getByRole('button', { name: '重新加载音乐' }).click();
   await expect(page.getByText('音乐列表加载失败，选人仍可继续')).toHaveCount(0);
 });
+
+test('大屏装扮随待选卡刷新，选入队伍后铭牌跟随昵称', async ({ page }) => {
+  await page.route('**/api/admin/pick/1?live=1', async route => {
+    const state = await (await route.fetch()).json();
+    state.signs[0].outfit = {
+      frame: 'gold', card: 'aurora', plate: '/assets/nameplates/champion.svg',
+      title: { text: '峡谷领袖', icon: '', background: '#ffd580' },
+    };
+    state.signs[5].outfit = { card: '/assets/shop-icons/s1_123.jpg', frame: '/assets/avatar-frames/cosmic-ring.svg' };
+    await route.fulfill({ json: state });
+  });
+  await page.route('**/assets/**/*.svg', route => route.fulfill({
+    contentType: 'image/svg+xml',
+    body: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><circle cx="50" cy="50" r="38" stroke="gold" stroke-width="4" fill="none"/></svg>',
+  }));
+  await enter(page);
+  const card = page.locator('[data-sign-id="101"]');
+  await expect(card.locator('.avatar-frame--gold')).toBeVisible();
+  await expect(card.locator('.draft-worn-title')).toHaveText('峡谷领袖');
+  await expect(card.locator('svg.card-scenery')).toBeVisible();
+  const next = page.locator('[data-sign-id="106"]');
+  await expect(next.locator('.avatar-frame__image')).toBeVisible();
+  await expect(next.locator('.card-scenery')).toHaveCSS('background-image', /s1_123.jpg/);
+  await page.locator('html').evaluate(el => el.dataset.theme = 'light');
+  await expect(card.locator('.draft-worn-title')).toHaveCSS('color', 'rgb(0, 0, 0)');
+  await card.click();
+  await expect(page.locator('.big-draft-roster-slot .draft-plated-name')).toContainText('选人测试1');
+});

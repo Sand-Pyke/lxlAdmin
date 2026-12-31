@@ -1,0 +1,56 @@
+.avatar-frame {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  padding: 2px;
+  /* 防止被 `.roster-row > span` 这类“区域 + 元素”规则污染成 flex:1 撑满容器。 */
+  flex: 0 0 auto;
+  flex-direction: row;
+}
+
+.avatar-frame--gold {
+  background: linear-gradient(135deg, #f7e08b 0%, #e6b84f 40%, #b8860b 100%);
+  box-shadow: 0 0 8px rgba(230, 184, 79, 0.55);
+}
+
+.avatar-frame img,
+.avatar-frame .ant-avatar {
+  display: block;
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+/* 图片头像框：边框图片作为覆盖层套在头像上。边框图通常把装饰环画在图片外围、
+   中心留透明窗口，因此要放大覆盖层（默认 1.4 倍）让环外扩、透明窗口足够容纳头像，
+   避免厚边框把头像遮住。可通过 --avatar-frame-image-scale 统一调整缩放。 */
+.avatar-frame--image {
+  position: relative;
+  padding: 0;
+}
+
+.avatar-frame--image > img.avatar-frame__image {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 100%;
+  height: 100%;
+  transform: translate(-50%, -50%) scale(var(--avatar-frame-image-scale, 1.4));
+  border-radius: 0;
+  object-fit: contain;
+  /* 头像框中心和四角须透出下层头像，不能套用列表头像的占位底色。 */
+  background: transparent;
+  pointer-events: none;
+  z-index: 2;
+}
+
+/* 头像填满实际窗口后按内缘裁剪，覆盖不规则窗口并避免外溢。 */
+.avatar-frame--image > :first-child {
+  transform: scale(var(--avatar-frame-avatar-scale, 1));
+  clip-path: var(--avatar-frame-avatar-clip, none);
+}
+
+.avatar-frame--image > .ant-avatar {
+  /* Ant Avatar 的透明边框会让实际图片再缩进一圈。 */
+  border: 0;
+}

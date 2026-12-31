@@ -1835,3 +1835,68 @@
   background: var(--draft-panel);
   border-color: var(--draft-line);
 }
+
+/* 装扮仅作为卡片底层，操作与角标始终在上方。 */
+.big-draft-player-card.draft-skinned {
+  isolation: isolate;
+  --draft-text: #fff;
+  --draft-muted: #dae5ff;
+  --draft-line: #ffffff38;
+  text-shadow: 0 1px 4px #080e22;
+}
+.big-draft-player-card.draft-skinned::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background: linear-gradient(#040b225e, #07112938 27%, #060e25bd 63%, #03091eed);
+}
+:root .big-draft-player-card.draft-skinned :is(.big-draft-player-stats b, .big-draft-pick-hint, .big-draft-player-place) {
+  color: #f4f7ff;
+}
+.big-draft-player-card > .avatar-frame--image {
+  margin: 4px 0 9px;
+}
+.big-draft-player-card > .avatar-frame--image .ant-avatar {
+  border: 0;
+}
+.draft-worn-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: -4px 0 0;
+  padding: 2px 9px 2px 5px;
+  border-radius: 999px;
+  background: #30243b;
+  color: #ffe29b;
+  box-shadow: inset 0 0 0 1px #ffe09966;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 18px;
+  text-shadow: none;
+}
+.draft-worn-title img { width: 18px; height: 18px; object-fit: contain; }
+.draft-worn-title span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+:root .big-draft-player-card > strong.draft-plated-name,
+:root .big-draft-roster-slot > strong.draft-plated-name {
+  position: relative;
+  isolation: isolate;
+  width: 100%;
+  padding: 3px 7px;
+  border-radius: 6px;
+  color: white;
+  background: #102041;
+  text-shadow: 0 1px 3px #000, 0 0 5px #000;
+}
+.draft-plated-name > img {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: .78;
+  pointer-events: none;
+}

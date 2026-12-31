@@ -30,6 +30,12 @@ import { errorText } from './api-client';
 import { post, request } from '../../api/client';
 import { App } from 'antd';
 import { DraftMusicPlayer } from './draft-music-player';
+import { AvatarFrame } from './avatar-frame';
+import { CardBackground } from '../CardBackground';
+import { findCardBackground, isCardImage } from '../../api/card-backgrounds';
+import { normalizeTitleBackground, titleForeground } from '../../api/title-colors';
+import { DEFAULT_TITLE_ICON, titleIconMode } from '../../api/title-icons';
+import { imageSource } from '../../api/shop';
 import type { DraftMusicTrack } from '../../api/draft';
 
 export type Sign = {
@@ -39,6 +45,12 @@ export type Sign = {
   yy_name: string;
   game_name: string;
   avatar: string;
+  outfit?: {
+    frame?: string;
+    card?: string;
+    plate?: string;
+    title?: { text: string; background: string; icon: string };
+  };
   rank: string;
   main_pos: string;
   sub_pos: string;
@@ -1104,6 +1116,17 @@ export function BigScreenDraft({
   );
 }
 
+function DraftName({ sign }: { sign: Sign }) {
+  const plate = imageSource(sign.outfit?.plate);
+  const name = sign.game_name || sign.yy_name || sign.username;
+  return (
+    <strong className={plate ? 'draft-plated-name' : undefined} title={name}>
+      {plate && <img key={plate} src={plate} alt="" onError={e => { e.currentTarget.hidden = true; }} />}
+      {name}
+    </strong>
+  );
+}
+
 function PlayerCard({
   sign,
   place,
@@ -1117,14 +1140,18 @@ function PlayerCard({
   busy: boolean;
   disabled?: boolean;
 }) {
+  const { frame, card, title } = sign.outfit ?? {};
+  const background = normalizeTitleBackground(title?.background);
+  const skinned = card && (isCardImage(card) || findCardBackground(card));
   return (
     <button
       type="button"
       data-sign-id={sign.id}
-      className="big-draft-player-card"
+      className={`big-draft-player-card${skinned ? ' draft-skinned' : ''}`}
       onClick={onPick}
       disabled={busy || disabled}
     >
+      {skinned && <CardBackground value={card} />}
       <span className="big-draft-player-place">#{String(place).padStart(2, '0')}</span>
       {sign.is_captain ? <span className="big-draft-player-captain">队长</span> : null}
       {sign.is_off_role ? (
@@ -1135,10 +1162,20 @@ function PlayerCard({
           补位
         </span>
       ) : null}
-      <Avatar size={70} src={sign.avatar || undefined}>
-        {(sign.game_name || sign.yy_name || sign.username).slice(0, 1)}
-      </Avatar>
-      <strong>{sign.game_name || sign.yy_name || sign.username}</strong>
+      <AvatarFrame frame={frame}>
+        <Avatar size={70} src={sign.avatar || undefined}>
+          {(sign.game_name || sign.yy_name || sign.username).slice(0, 1)}
+        </Avatar>
+      </AvatarFrame>
+      <DraftName sign={sign} />
+      {title && (
+        <span className="draft-worn-title" title={title.text}
+          style={background ? { background, color: titleForeground(background) } : undefined}>
+          <img key={title.icon} alt="" src={titleIconMode(title.icon) ? title.icon : DEFAULT_TITLE_ICON}
+            onError={e => { e.currentTarget.hidden = true; }} />
+          <span>{title.text}</span>
+        </span>
+      )}
       <div className="big-draft-player-stats">
         <span className="big-draft-player-rank">
           <RankLabel
@@ -1330,11 +1367,7 @@ function DraftTeams({
                           </span>
                         ) : null}
                       </i>
-                      <strong className={member ? undefined : 'big-draft-empty-slot'}>
-                        {member
-                          ? member.game_name || member.yy_name || member.username
-                          : '等待选人'}
-                      </strong>
+                      {member ? <DraftName sign={member} /> : <strong className="big-draft-empty-slot">等待选人</strong>}
                       {isCaptain ? <em className="big-draft-captain-badge">队长</em> : null}
                       {member ? (
                         <small>

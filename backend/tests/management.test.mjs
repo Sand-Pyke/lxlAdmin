@@ -204,3 +204,39 @@ test('only core can reset a password, revoke sessions and optionally unlink emai
     ['email', { where: { userId: 53 } }],
   ]);
 });
+
+test('大屏按整场读取有效装扮，隔离其他人库存和损坏效果', async () => {
+  const owner = {
+    id: 9, avatarFrame: 'gold', avatarFrameInventoryId: null,
+    title: '射手', titleInventoryId: 2, nameplateInventoryId: 3, cardBackgroundInventoryId: 4,
+  };
+  const row = (id, category, type, value) => ({
+    id, userId: 9, item: { category, icon: '', effectJson: JSON.stringify({ type, value }) },
+  });
+  let queries = 0;
+  const { draftCosmetics } = sourceLoader({
+    user: { findMany: async () => [owner, { ...owner, id: 10, avatarFrame: '' }] },
+    userInventory: { findMany: async ({ where }) => {
+      queries++;
+      assert.equal(where.status, 'UNUSED');
+      assert.equal(where.item.deleted, false);
+      assert.equal(where.AND[0].OR[0].expiresAt, null);
+      assert.ok(where.AND[0].OR[1].expiresAt.gt instanceof Date);
+      return [
+        row(1, 'AVATAR_FRAME', 'avatar_frame', 'gold'),
+        row(2, 'TITLE', 'title', '射手'),
+        row(3, 'NAMEPLATE', 'nameplate', 'champion'),
+        row(4, 'CARD_BACKGROUND', 'card_background', 'city'),
+        row(5, 'TITLE', 'title', '未佩戴'),
+        { id: 6, userId: 10, item: { effectJson: '{' } },
+      ];
+    } },
+  })('server/draft-cosmetics.ts');
+  const result = await draftCosmetics([9, 10]);
+  assert.equal(queries, 1);
+  assert.equal(result.has(10), false);
+  assert.deepEqual(result.get(9), {
+    title: { text: '射手', icon: '', background: '' },
+    frame: 'gold', card: 'city', plate: '/assets/nameplates/champion.svg',
+  });
+});
