@@ -16,9 +16,56 @@ import {
   get,
   available,
   replaceAutoPick,
+  publicRoom,
 } from '../src/lib/auction.ts';
 
 const last = (n) => n - 1;
+test('全位置混抽，每轮按实际抽中位置判断队伍能否竞价', () => {
+  const r = setup(8);
+  const [a, b] = captains(r);
+  for (const role of ['ADC', 'JUG', 'ADC']) {
+    const list = available(r);
+    assert.deepEqual(new Set(list.map((p) => p.role)), new Set(lanes));
+    const i = list.findIndex((p) => p.role === role);
+    operate(r, 'start', 100, (n) => {
+      assert.equal(n, list.length);
+      return i;
+    });
+    assert.equal(lane(r), role);
+    if (r.lot === 3) {
+      assert.equal(maximum(r, a.id), 0);
+      assert.throws(() => bid(r, a.id, r.lot, 10, r.opens, last));
+      assert.equal(maximum(r, b.id), 60);
+    } else {
+      bid(r, a.id, r.lot, 15, r.opens, last);
+      operate(r, 'sell', r.opens, last);
+    }
+  }
+});
+
+test('未抽中选手资料、历史出价、其他队消费不进入公开快照', () => {
+  const r = setup(6);
+  const [a, b] = captains(r);
+  Object.assign(r.players[0], { name: '未上拍', intro: '私密报名宣言', avatar: 'private.png' });
+  r.history.push('内部操作记录');
+  const before = publicRoom(r, 0);
+  assert.doesNotMatch(JSON.stringify(before), /未上拍|私密报名宣言|private.png|内部操作记录/);
+  assert.equal(available(before).length, available(r).length);
+  operate(r, 'start', 0, () => 0);
+  bid(r, a.id, r.lot, 29, r.opens, last);
+  const active = publicRoom(r, b.id);
+  assert.equal(get(active, r.active).name, '未上拍');
+  assert.equal(active.bids.at(-1).amount, 29);
+  operate(r, 'sell', r.opens, last);
+  for (const viewer of [0, b.id]) {
+    const view = publicRoom(r, viewer);
+    assert.equal(view.bids.length, 0);
+    assert.equal(view.deals[0].amount, 0);
+  }
+  assert.equal(balance(publicRoom(r, a.id), a.id), 71);
+  assert.equal(r.deals[0].amount, 29);
+});
+
 test('开赛前只换同路未入队选手，保留价格、流拍记录和对阵', () => {
   const r = setup(8);
   const teams = captains(r);
@@ -43,7 +90,7 @@ test('开赛前只换同路未入队选手，保留价格、流拍记录和对�
     const old = d.id,
       role = get(r, old).role,
       next = free(role);
-    assert.throws(() => swap(d, free('MID')));
+    assert.throws(() => swap(d, free(role === 'MID' ? 'JUG' : 'MID')));
     assert.throws(() =>
       swap(d, r.deals.find((x) => x.team && x.id !== old && get(r, x.id).role === role).id),
     );
@@ -115,12 +162,13 @@ for (const size of [6, 8])
       for (const t of captains(r)) {
         assert.equal(balance(r, t.id), pass ? 50 : 0);
         assert.deepEqual(
-          members(r, t.id).map((d) => get(r, d.id).role),
-          lanes,
+          new Set(members(r, t.id).map((d) => get(r, d.id).role)),
+          new Set(lanes),
         );
       }
+      const lastRole = get(r, r.deals.at(-1).id).role;
       operate(r, 'undo', 9000000, last);
-      assert.equal(lane(r), 'SUP');
+      assert.equal(lane(r), lastRole);
       assert.equal(r.order.length, 0);
     });
   }

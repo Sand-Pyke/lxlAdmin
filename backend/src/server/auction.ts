@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   MANAGER,
+  publicRoom,
   advance,
   operate,
   replaceAutoPick,
@@ -270,7 +271,7 @@ export async function auction(matchId: number, actor: Actor, input?: Input, know
       revision: saved?.revision ?? 0,
       presence: saved?.presence ?? {},
       me: me?.id || 0,
-      room: { ...current, history: [] },
+      room: actor.admin ? { ...current, history: [] } : publicRoom(current, me?.id || 0),
     };
   } catch (e) {
     if (e instanceof AuctionError) throw badRequest(e.message);

@@ -1,4 +1,5 @@
 "use client";
+import { Modal } from "antd";
 import { useState, useEffect, useRef, type CSSProperties } from "react";
 import {
   balance,
@@ -7,7 +8,6 @@ import {
   MANAGER,
   captains,
   get,
-  lane,
   lanes,
   laneName,
   leading,
@@ -90,7 +90,7 @@ function Card({ p }: { p: Player }) {
     </article>
   );
 }
-function Squads({ r, me }: { r: Room; me: number }) {
+function Squads({ r, me, showMoney }: { r: Room; me: number; showMoney: boolean }) {
   return (
     <>
       {captains(r)
@@ -108,7 +108,7 @@ function Squads({ r, me }: { r: Room; me: number }) {
                 <span>
                   {deals.length === seats(r) ? "✓ 满员" : deals.length + (5 - seats(r)) + "/5"}
                 </span>{" "}
-                <em>余 {balance(r, c.id)}万</em>
+                {(showMoney || me === c.id) && <em>余 {balance(r, c.id)}万</em>}
               </summary>
               {r.captain === MANAGER && (
                 <div>
@@ -122,7 +122,7 @@ function Squads({ r, me }: { r: Room; me: number }) {
                   <div key={role}>
                     <small>{laneName[role]}</small>
                     <span>{role === c.role ? c.name : d ? get(r, d.id).name : "待竞拍"}</span>
-                    <em>{role === c.role ? "队长" : d ? d.amount + "万" : null}</em>
+                    <em>{role === c.role ? "队长" : d && (showMoney || me === c.id) ? d.amount + "万" : null}</em>
                   </div>
                 );
               })}
@@ -135,11 +135,13 @@ function Squads({ r, me }: { r: Room; me: number }) {
 type Replacement = { team: number; outgoing: number; incoming: number };
 function Report({
   r,
+  showMoney,
   replace,
   disabled,
 }: {
   r: Room;
-  replace?: (change: Replacement) => void;
+  showMoney: boolean;
+  replace?: (change: Replacement, text: string) => void;
   disabled?: boolean;
 }) {
   const [outgoing, selectPlayer] = useState(0);
@@ -215,18 +217,12 @@ function Report({
             className="primary"
             disabled={disabled || !candidate}
             onClick={() => {
-              if (
-                slot &&
-                candidate &&
-                window.confirm(
-                  "确认将 " +
-                    describe(slot) +
-                    " 换为 " +
-                    candidate.name +
+              if (slot && candidate)
+                replace(
+                  { team: slot.team, outgoing: slot.id, incoming: candidate.id },
+                  "确认将 " + describe(slot) + " 换为 " + candidate.name +
                     "？原选手退回未入队名单，费用仍为 10 万。",
-                )
-              )
-                replace({ team: slot.team, outgoing: slot.id, incoming: candidate.id });
+                );
             }}
           >
             确认换人
@@ -242,7 +238,7 @@ function Report({
               {lanes.map((l) => (
                 <th key={l}>{laneName[l]}</th>
               ))}
-              <th>消费 / 余额</th>
+              {showMoney && <th>消费 / 余额</th>}
             </tr>
           </thead>
           <tbody>
@@ -263,9 +259,11 @@ function Report({
                     </td>
                   );
                 })}
-                <td>
-                  {budget(r) - balance(r, id)}万 / {balance(r, id)}万
-                </td>
+                {showMoney && (
+                  <td>
+                    {budget(r) - balance(r, id)}万 / {balance(r, id)}万
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -288,6 +286,13 @@ function Report({
 }
 export default function Auction({ id, admin = false }: { id: string; admin?: boolean }) {
   const url = admin ? "/api/admin/auction/" + id : "/api/match/" + id + "/auction";
+  const [pending, setPending] = useState<{
+    action: string;
+    extra: Record<string, unknown>;
+    text: string;
+    revision: number;
+  }>();
+  const [showMoney, setShowMoney] = useState(false);
   const [failed, fail] = useState("");
   const [snap, set] = useState<Snapshot>(),
     [online, connect] = useState(false),
@@ -415,7 +420,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
     o.start();
     o.stop(ctx.currentTime + 0.13);
   }, [seconds, sound, r?.active, r?.paused]);
-  async function send(action: string, extra: Record<string, unknown> = {}) {
+  async function send(action: string, extra: Record<string, unknown> = {}, confirmed = false) {
     if (busy || !snap) return;
     const confirmText: Record<string, string> = {
       reset: "重置本场竞拍并解锁报名？所有竞价将清空。",
@@ -424,7 +429,10 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
       sell: "按当前最高价提前成交？",
       lock: "锁定正式名单并开始准备竞拍？",
     };
-    if (confirmText[action] && !window.confirm(confirmText[action])) return;
+    if (!confirmed && confirmText[action]) {
+      setPending({ action, extra, text: confirmText[action], revision: rev });
+      return;
+    }
     wait(true);
     try {
       const res = await fetch(url, {
@@ -452,10 +460,10 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
       </div>
     );
   const teams = captains(r),
-    role = lane(r),
     p = get(r, r.active),
+    role = p?.role,
     list = available(r),
-    lost = pool(r).filter((d) => get(r, d.id).role === role),
+    lost = pool(r),
     sold = r.deals.filter((d) => d.team),
     lastDeal = r.deals.at(-1);
   const flash = lastDeal && !p && now - lastDeal.time < 3100 && !r.finished;
@@ -510,6 +518,9 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
         </small>
         {admin && (
           <>
+            <button aria-pressed={showMoney} onClick={() => setShowMoney(!showMoney)}>
+              {showMoney ? "隐藏余额" : "显示余额"}
+            </button>
             <button
               onClick={() => {
                 if (!audio.current) audio.current = new AudioContext();
@@ -531,6 +542,28 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
           </>
         )}
       </header>
+      {pending && (
+        <Modal
+          open
+          title="确认竞拍操作"
+          okText="确认"
+          cancelText="取消"
+          centered
+          getContainer={() => (document.fullscreenElement as HTMLElement | null) ?? document.body}
+          okButtonProps={{ danger: ["reset", "undo"].includes(pending.action), disabled: busy || !online }}
+          onCancel={() => setPending(undefined)}
+          onOk={() => {
+            setPending(undefined);
+            if (pending.revision !== rev) {
+              note("竞拍状态已更新，请核对后重新操作");
+              return;
+            }
+            void send(pending.action, pending.extra, true);
+          }}
+        >
+          {pending.text}
+        </Modal>
+      )}
       {msg && (
         <div className="aq-toast" role="alert">
           {msg}
@@ -538,7 +571,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
       )}
       {r.finished ? (
         <>
-          <Report r={r} />
+          <Report r={r} showMoney={showMoney} />
           <a className="aq-return" href={admin ? "/matches/" + id + "/lineup" : "/matches/" + id}>
             查看赛程与对阵 →
           </a>
@@ -554,7 +587,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     {teams.length} / {r.size}
                   </small>
                 </h3>
-                <Squads r={r} me={me} />
+                <Squads r={r} me={me} showMoney={showMoney} />
               </aside>
             )}
             <section className="aq-stage">
@@ -622,7 +655,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
               ) : (
                 <>
                   <div className={"aq-deck " + (opening ? "drawing" : "")}>
-                    {list.map((x, i) => (
+                    {list.slice(0, 10).map((x, i) => (
                       <i key={i} style={{ animationDelay: i * 0.12 + "s" }}>
                         ✧
                       </i>
@@ -654,7 +687,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                         {!rev
                           ? "竞拍准备中"
                           : list.length
-                            ? "下一位 · " + laneName[role!]
+                            ? "下一位 · 全位置随机"
                             : "流拍补位"}
                       </h2>
                       <p>
@@ -674,7 +707,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                               laneName[r.captain] +
                               " 担任队长"
                           : list.length
-                            ? "本路剩余 " + list.length + " 名选手，等待翻牌"
+                            ? "剩余 " + list.length + " 名可竞拍选手，等待随机翻牌"
                             : "随机分配至空缺战队，每人 10万"}
                       </p>
                       <p>每队 {budget(r)}万　·　10万起拍　·　60万封顶</p>
@@ -705,12 +738,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     </>
                   ) : (
                     btn(
-                      !list.length
-                        ? "抽签处理流拍"
-                        : list.length === 1 &&
-                            (!lost.length || teams.filter((t) => maximum(r, t.id) > 0).length === 1)
-                          ? "底价自动补位"
-                          : "开始竞拍",
+                      list.length ? "开始竞拍" : "抽签处理流拍",
                       "start",
                       false,
                       "primary",
@@ -799,7 +827,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     </b>
                     <small>{t.name}</small>
                   </div>
-                  <em>余 {balance(r, t.id)}万</em>
+                  <em>{showMoney || t.id === me ? "余 " + balance(r, t.id) + "万" : ""}</em>
                   <span>
                     {lead
                       ? "领先 " + b.amount + "万"
@@ -809,7 +837,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                           ? "已获得"
                           : rev && now - (snap.presence[t.id] || 0) > 20000
                             ? "未连接"
-                            : b && maximum(r, t.id) <= b.amount
+                            : (showMoney || t.id === me) && b && maximum(r, t.id) <= b.amount
                               ? "余额不足"
                               : "等待出价"}
                   </span>
@@ -821,14 +849,15 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
             <div className="aq-tabs">
               <button onClick={() => show(tab === "teams" ? "" : "teams")}>战队阵容</button>
               <button onClick={() => show(tab === "log" ? "" : "log")}>竞价记录</button>
-              {tab === "teams" ? <Squads r={r} me={me} /> : tab ? liveLog : null}
+              {tab === "teams" ? <Squads r={r} me={me} showMoney={showMoney} /> : tab ? liveLog : null}
             </div>
           )}
           {done && (
             <Report
               r={r}
+              showMoney={showMoney}
               disabled={busy || !online}
-              replace={admin ? (change) => send("replace", change) : undefined}
+              replace={admin ? (change, text) => setPending({ action: "replace", extra: change, text, revision: rev }) : undefined}
             />
           )}
         </>

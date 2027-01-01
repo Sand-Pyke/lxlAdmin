@@ -87,27 +87,51 @@ export const pool = (r: Room) =>
   r.deals.filter((d) => !d.team && !r.deals.some((a) => a.id === d.id && a.team));
 export const remaining = (r: Room) =>
   r.players.filter((p) => p.role !== r.captain && !r.deals.some((d) => d.id === p.id));
-export const lane = (r: Room) =>
-  lanes.find(
-    (l) =>
-      l !== r.captain && r.deals.filter((d) => d.team && get(r, d.id).role === l).length < r.size,
+function openLanes(r: Room) {
+  const sold = r.deals.filter((d) => d.team);
+  return lanes.filter(
+    (role) => role !== r.captain && sold.filter((d) => get(r, d.id).role === role).length < r.size,
   );
+}
+// Between lots this is only a completion check, never a prediction of the next draw.
+export const lane = (r: Room) => (r.active ? get(r, r.active).role : openLanes(r)[0]);
 export const available = (r: Room) => {
-  const role = lane(r);
-  return remaining(r).filter((p) => p.role === role);
+  const open = openLanes(r);
+  return remaining(r).filter((p) => open.includes(p.role));
 };
 export const leading = (r: Room) =>
   r.active && r.bids.at(-1)?.lot === r.lot ? r.bids.at(-1) : undefined;
-export function maximum(r: Room, t: number) {
+export function maximum(r: Room, t: number, role = r.active ? get(r, r.active).role : undefined) {
   const roster = members(r, t);
   if (
     !captains(r).some((x) => x.id === t) ||
     roster.length >= seats(r) ||
-    roster.some((d) => get(r, d.id).role === lane(r))
+    roster.some((d) => get(r, d.id).role === role)
   )
     return 0;
   return Math.min(60, balance(r, t) - 10 * (seats(r) - 1 - roster.length));
 }
+// Keep position counts for the deck, without sending future players or past spending.
+export function publicRoom(r: Room, me: number): Room {
+  const visible = new Set(r.deals.map((d) => d.id));
+  visible.add(r.active);
+  const report = r.order.length > 0;
+  return {
+    ...r,
+    history: [],
+    players: r.players.map((p, i) =>
+      p.role === r.captain || visible.has(p.id)
+        ? p
+        : {
+            id: -i - 1, role: p.role, name: "", avatar: "", frame: "", rank: "", intro: "",
+            heroes: "", games: 0, win: 0, kda: "", recent: [], team: "", logo: "", teamId: 0,
+          },
+    ),
+    bids: r.bids.filter((b) => r.active && b.lot === r.lot),
+    deals: r.deals.map((d) => report || d.team === me ? d : { ...d, amount: 0 }),
+  };
+}
+
 export function ready(r: Room) {
   if (r.captain === MANAGER) {
     const teams = captains(r);
@@ -152,8 +176,10 @@ function complete(r: Room, now: number, pick: (n: number) => number) {
     );
     r.auto = false;
   }
+  const open = openLanes(r);
   r.next =
-    r.auto || (available(r).length === 1 && !pool(r).some((d) => get(r, d.id).role === lane(r)))
+    r.auto || (open.length === 1 && available(r).length === 1 &&
+      !pool(r).some((d) => get(r, d.id).role === open[0]))
       ? now + 3500
       : 0;
 }
@@ -300,12 +326,16 @@ export function operate(
     } else r.finished = true;
   } else if (action === "start") {
     check(!r.active && lane(r) && ready(r), "请确认名单完整且上一轮已结束");
-    const list = available(r),
-      teams = captains(r).filter((t) => maximum(r, t.id) > 0);
+    // Uniform draw across all unauctioned players whose position still has a vacancy.
+    const eligible = available(r);
+    const open = openLanes(r);
+    const drawn = eligible.length ? eligible[pick(eligible.length)] : undefined;
+    const role = drawn?.role ?? open[pick(open.length)];
+    const list = eligible.filter((p) => p.role === role);
+    const teams = captains(r).filter((t) => maximum(r, t.id, role) > 0);
     r.lot++;
     r.next = 0;
     if (!list.length || (teams.length === 1 && (r.captain !== MANAGER || list.length === 1))) {
-      const role = lane(r);
       const ids = shuffle(
         list.length
           ? list.map((x) => x.id)
@@ -327,7 +357,7 @@ export function operate(
       );
       complete(r, now, pick);
     } else {
-      r.active = list[pick(list.length)].id;
+      r.active = drawn!.id;
       r.opens = now + 2200;
       r.end = r.opens + 60000;
       r.limit = r.end + 30000;
