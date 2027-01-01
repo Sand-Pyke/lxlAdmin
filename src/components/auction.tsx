@@ -19,6 +19,8 @@ import {
   type Player,
   type Room,
 } from "../lib/auction";
+import { AuctionReport } from "./auction-report";
+import { RankLabel } from "./draft/rank-label";
 import "./auction.css";
 type Snapshot = {
   room: Room;
@@ -59,7 +61,8 @@ function Card({ p }: { p: Player }) {
     <article className="aq-card" style={{ "--accent": accent } as CSSProperties}>
       <div className="aq-portrait">{face(p)}</div>
       <small>
-        {laneName[p.role]}　/　{p.rank || "未定段"}
+        {laneName[p.role]}　/　
+        <RankLabel rank={p.rank} fallback="未定段" />
       </small>
       <strong>{p.name}</strong>
       <div className="aq-heroes">
@@ -122,7 +125,14 @@ function Squads({ r, me, showMoney }: { r: Room; me: number; showMoney: boolean 
                   <div key={role}>
                     <small>{laneName[role]}</small>
                     <span>{role === c.role ? c.name : d ? get(r, d.id).name : "待竞拍"}</span>
-                    <em>{role === c.role ? "队长" : d && (showMoney || me === c.id) ? d.amount + "万" : null}</em>
+                    {d && <RankLabel rank={get(r, d.id).rank} iconOnly fallback="未定段" />}
+                    <em>
+                      {role === c.role
+                        ? "队长"
+                        : d && (showMoney || me === c.id)
+                          ? d.amount + "万"
+                          : null}
+                    </em>
                   </div>
                 );
               })}
@@ -133,14 +143,12 @@ function Squads({ r, me, showMoney }: { r: Room; me: number; showMoney: boolean 
   );
 }
 type Replacement = { team: number; outgoing: number; incoming: number };
-function Report({
+function ReplacementControls({
   r,
-  showMoney,
   replace,
   disabled,
 }: {
   r: Room;
-  showMoney: boolean;
   replace?: (change: Replacement, text: string) => void;
   disabled?: boolean;
 }) {
@@ -162,125 +170,59 @@ function Report({
     ? r.players.filter((p) => p.role === get(r, slot.id).role && !all.some((d) => d.id === p.id))
     : [];
   const candidate = candidates.find((p) => p.id === incoming);
-  const king = all.find((d) => d.kind === "成交");
+  if (!replace || r.captain !== MANAGER || !slots.length) return null;
   return (
-    <div className="aq-report">
-      <small>LXL　/　AUCTION REPORT</small>
-      <h2>竞拍战报</h2>
-      <p>
-        {king
-          ? "本场标王　" +
-            get(r, king.id).name +
-            "　·　" +
-            get(r, king.team).team +
-            "　" +
-            king.amount +
-            "万"
-          : "本场暂无竞价成交"}
-        　 /　流拍 {r.deals.filter((d) => !d.team).length} 人
-      </p>
-      {replace && r.captain === MANAGER && slots.length > 0 && (
-        <div className="aq-replace">
-          <strong>调整阵容</strong>
-          <select
-            aria-label="换下选手"
-            value={slot?.id ?? 0}
-            disabled={disabled}
-            onChange={(e) => {
-              selectPlayer(Number(e.target.value));
-              selectCandidate(0);
-            }}
-          >
-            <option value={0}>选择保底或补位选手</option>
-            {slots.map((d) => (
-              <option key={d.id} value={d.id}>
-                {describe(d)}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="换入选手"
-            value={candidate?.id ?? 0}
-            disabled={disabled || !candidates.length}
-            onChange={(e) => selectCandidate(Number(e.target.value))}
-          >
-            <option value={0}>
-              {slot && !candidates.length ? "同位置无人可换" : "选择同位置未入队选手"}
-            </option>
-            {candidates.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.name} · {p.rank || "未定段"}
-              </option>
-            ))}
-          </select>
-          <button
-            className="primary"
-            disabled={disabled || !candidate}
-            onClick={() => {
-              if (slot && candidate)
-                replace(
-                  { team: slot.team, outgoing: slot.id, incoming: candidate.id },
-                  "确认将 " + describe(slot) + " 换为 " + candidate.name +
-                    "？原选手退回未入队名单，费用仍为 10 万。",
-                );
-            }}
-          >
-            确认换人
-          </button>
-          <small>仅开赛前可调整，费用保持 10 万</small>
-        </div>
-      )}
-      <div className="aq-table">
-        <table>
-          <thead>
-            <tr>
-              <th>战队</th>
-              {lanes.map((l) => (
-                <th key={l}>{laneName[l]}</th>
-              ))}
-              {showMoney && <th>消费 / 余额</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {r.order.map((id) => (
-              <tr key={id}>
-                <th>
-                  {get(r, id).team}
-                  {r.captain === MANAGER && <em>队长 · {get(r, id).name}</em>}
-                </th>
-                {lanes.map((l) => {
-                  const d = members(r, id).find((x) => get(r, x.id).role === l);
-                  return (
-                    <td key={l}>
-                      {d ? get(r, d.id).name : get(r, id).name}
-                      <em>
-                        {d ? (d.kind === "成交" ? "" : d.kind + " ") + d.amount + "万" : "队长"}
-                      </em>
-                    </td>
-                  );
-                })}
-                {showMoney && (
-                  <td>
-                    {budget(r) - balance(r, id)}万 / {balance(r, id)}万
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {lanes
-        .filter((l) => l !== r.captain)
-        .map((l) => {
-          const d = all.find((x) => get(r, x.id).role === l && x.kind === "成交");
-          return (
-            d && (
-              <p key={l}>
-                {laneName[l]}最高价　{get(r, d.id).name}　·　{d.amount}万
-              </p>
-            )
-          );
-        })}
+    <div className="aq-replace">
+      <strong>调整阵容</strong>
+      <select
+        aria-label="换下选手"
+        value={slot?.id ?? 0}
+        disabled={disabled}
+        onChange={(e) => {
+          selectPlayer(Number(e.target.value));
+          selectCandidate(0);
+        }}
+      >
+        <option value={0}>选择保底或补位选手</option>
+        {slots.map((d) => (
+          <option key={d.id} value={d.id}>
+            {describe(d)}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label="换入选手"
+        value={candidate?.id ?? 0}
+        disabled={disabled || !candidates.length}
+        onChange={(e) => selectCandidate(Number(e.target.value))}
+      >
+        <option value={0}>
+          {slot && !candidates.length ? "同位置无人可换" : "选择同位置未入队选手"}
+        </option>
+        {candidates.map((p) => (
+          <option key={p.id} value={p.id}>
+            {p.name} · {p.rank || "未定段"}
+          </option>
+        ))}
+      </select>
+      <button
+        className="primary"
+        disabled={disabled || !candidate}
+        onClick={() => {
+          if (slot && candidate)
+            replace(
+              { team: slot.team, outgoing: slot.id, incoming: candidate.id },
+              "确认将 " +
+                describe(slot) +
+                " 换为 " +
+                candidate.name +
+                "？原选手退回未入队名单，费用仍为 10 万。",
+            );
+        }}
+      >
+        确认换人
+      </button>
+      <small>仅开赛前可调整，费用保持 10 万</small>
     </div>
   );
 }
@@ -506,14 +448,16 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
   );
 
   return (
-    <main className={"aq-root " + (admin ? "aq-admin" : "aq-user")}>
+    <main
+      className={"aq-root " + (admin ? "aq-admin" : "aq-user") + (r.finished ? " aq-finished" : "")}
+    >
       <header>
         <a href={"/matches/" + id}>‹ 返回赛事</a>
         <b>{r.name}</b>
-        <span>
+        <span className="aq-count">
           已入队 {sold.length} / {r.size * seats(r)}
         </span>
-        <small style={{ color: online ? "#6de5be" : "#ffa770" }}>
+        <small className="aq-connection" style={{ color: online ? "#6de5be" : "#ffa770" }}>
           {online ? "● 已连接" : "重连中"}
         </small>
         {admin && (
@@ -522,6 +466,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
               {showMoney ? "隐藏余额" : "显示余额"}
             </button>
             <button
+              aria-pressed={sound}
               onClick={() => {
                 if (!audio.current) audio.current = new AudioContext();
                 void audio.current.resume();
@@ -550,7 +495,10 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
           cancelText="取消"
           centered
           getContainer={() => (document.fullscreenElement as HTMLElement | null) ?? document.body}
-          okButtonProps={{ danger: ["reset", "undo"].includes(pending.action), disabled: busy || !online }}
+          okButtonProps={{
+            danger: ["reset", "undo"].includes(pending.action),
+            disabled: busy || !online,
+          }}
           onCancel={() => setPending(undefined)}
           onOk={() => {
             setPending(undefined);
@@ -570,12 +518,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
         </div>
       )}
       {r.finished ? (
-        <>
-          <Report r={r} showMoney={showMoney} />
-          <a className="aq-return" href={admin ? "/matches/" + id + "/lineup" : "/matches/" + id}>
-            查看赛程与对阵 →
-          </a>
-        </>
+        <AuctionReport r={r} id={id} showMoney={showMoney} />
       ) : (
         <>
           <div className="aq-grid">
@@ -684,11 +627,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     <div className="aq-empty">
                       <small>LXL　/　LIVE AUCTION</small>
                       <h2>
-                        {!rev
-                          ? "竞拍准备中"
-                          : list.length
-                            ? "下一位 · 全位置随机"
-                            : "流拍补位"}
+                        {!rev ? "竞拍准备中" : list.length ? "下一位 · 全位置随机" : "流拍补位"}
                       </h2>
                       <p>
                         {!rev
@@ -737,12 +676,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                       {btn("提前成交", "sell", !b)}
                     </>
                   ) : (
-                    btn(
-                      list.length ? "开始竞拍" : "抽签处理流拍",
-                      "start",
-                      false,
-                      "primary",
-                    )
+                    btn(list.length ? "开始竞拍" : "抽签处理流拍", "start", false, "primary")
                   )}
                   {!!rev && (
                     <>
@@ -849,16 +783,26 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
             <div className="aq-tabs">
               <button onClick={() => show(tab === "teams" ? "" : "teams")}>战队阵容</button>
               <button onClick={() => show(tab === "log" ? "" : "log")}>竞价记录</button>
-              {tab === "teams" ? <Squads r={r} me={me} showMoney={showMoney} /> : tab ? liveLog : null}
+              {tab === "teams" ? (
+                <Squads r={r} me={me} showMoney={showMoney} />
+              ) : tab ? (
+                liveLog
+              ) : null}
             </div>
           )}
           {done && (
-            <Report
-              r={r}
-              showMoney={showMoney}
-              disabled={busy || !online}
-              replace={admin ? (change, text) => setPending({ action: "replace", extra: change, text, revision: rev }) : undefined}
-            />
+            <AuctionReport r={r} id={id} showMoney={showMoney}>
+              <ReplacementControls
+                r={r}
+                disabled={busy || !online}
+                replace={
+                  admin
+                    ? (change, text) =>
+                        setPending({ action: "replace", extra: change, text, revision: rev })
+                    : undefined
+                }
+              />
+            </AuctionReport>
           )}
         </>
       )}
