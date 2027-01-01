@@ -132,8 +132,34 @@ function Squads({ r, me }: { r: Room; me: number }) {
     </>
   );
 }
-function Report({ r }: { r: Room }) {
+type Replacement = { team: number; outgoing: number; incoming: number };
+function Report({
+  r,
+  replace,
+  disabled,
+}: {
+  r: Room;
+  replace?: (change: Replacement) => void;
+  disabled?: boolean;
+}) {
+  const [outgoing, selectPlayer] = useState(0);
+  const [incoming, selectCandidate] = useState(0);
   const all = r.deals.filter((d) => d.team).sort((a, b) => b.amount - a.amount);
+  const slots = all.filter((d) => d.kind === "补位" || d.kind === "保底");
+  const slot = slots.find((d) => d.id === outgoing);
+  const describe = (d: (typeof slots)[number]) =>
+    get(r, d.team).team +
+    " · " +
+    laneName[get(r, d.id).role] +
+    " · " +
+    get(r, d.id).name +
+    "（" +
+    d.kind +
+    "）";
+  const candidates = slot
+    ? r.players.filter((p) => p.role === get(r, slot.id).role && !all.some((d) => d.id === p.id))
+    : [];
+  const candidate = candidates.find((p) => p.id === incoming);
   const king = all.find((d) => d.kind === "成交");
   return (
     <div className="aq-report">
@@ -151,6 +177,63 @@ function Report({ r }: { r: Room }) {
           : "本场暂无竞价成交"}
         　 /　流拍 {r.deals.filter((d) => !d.team).length} 人
       </p>
+      {replace && r.captain === MANAGER && slots.length > 0 && (
+        <div className="aq-replace">
+          <strong>调整阵容</strong>
+          <select
+            aria-label="换下选手"
+            value={slot?.id ?? 0}
+            disabled={disabled}
+            onChange={(e) => {
+              selectPlayer(Number(e.target.value));
+              selectCandidate(0);
+            }}
+          >
+            <option value={0}>选择保底或补位选手</option>
+            {slots.map((d) => (
+              <option key={d.id} value={d.id}>
+                {describe(d)}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="换入选手"
+            value={candidate?.id ?? 0}
+            disabled={disabled || !candidates.length}
+            onChange={(e) => selectCandidate(Number(e.target.value))}
+          >
+            <option value={0}>
+              {slot && !candidates.length ? "同位置无人可换" : "选择同位置未入队选手"}
+            </option>
+            {candidates.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name} · {p.rank || "未定段"}
+              </option>
+            ))}
+          </select>
+          <button
+            className="primary"
+            disabled={disabled || !candidate}
+            onClick={() => {
+              if (
+                slot &&
+                candidate &&
+                window.confirm(
+                  "确认将 " +
+                    describe(slot) +
+                    " 换为 " +
+                    candidate.name +
+                    "？原选手退回未入队名单，费用仍为 10 万。",
+                )
+              )
+                replace({ team: slot.team, outgoing: slot.id, incoming: candidate.id });
+            }}
+          >
+            确认换人
+          </button>
+          <small>仅开赛前可调整，费用保持 10 万</small>
+        </div>
+      )}
       <div className="aq-table">
         <table>
           <thead>
@@ -353,6 +436,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
       const data = await res.json();
       if (!res.ok) throw Error(data.error || "操作失败");
       accept(data);
+      if (action === "replace") note("阵容已更新，队伍余额不变");
       if (action === "bid") note("出价成功 · " + extra.amount + "万");
     } catch (e) {
       note((e as Error).message);
@@ -669,7 +753,8 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                           value={amount || ""}
                           onChange={(e) => price(Number(e.target.value))}
                           disabled={!canBid}
-                        />万
+                        />
+                        万
                       </div>
                       <button
                         className="primary"
@@ -739,7 +824,13 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
               {tab === "teams" ? <Squads r={r} me={me} /> : tab ? liveLog : null}
             </div>
           )}
-          {done && <Report r={r} />}
+          {done && (
+            <Report
+              r={r}
+              disabled={busy || !online}
+              replace={admin ? (change) => send("replace", change) : undefined}
+            />
+          )}
         </>
       )}
     </main>

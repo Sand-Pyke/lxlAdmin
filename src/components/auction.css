@@ -472,6 +472,26 @@
   margin: 24px auto;
   padding: 28px;
 }
+.aq-replace {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 14px;
+  background: var(--panel);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+}
+.aq-replace select {
+  font: inherit;
+  color: inherit;
+  max-width: 100%;
+  border: 1px solid #ffffff40;
+  border-radius: 8px;
+  padding: 8px;
+  background: #111931;
+}
 .aq-table {
   overflow: auto;
 }

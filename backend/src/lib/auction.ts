@@ -207,6 +207,48 @@ export function bid(
   r.end = Math.min(r.limit, Math.max(r.end, now + 5000));
   if (amount === 60) close(r, now, pick);
 }
+// 只替换分配记录中的报名 ID，保留流拍记录、批次、价格和对阵顺序。
+export function replaceAutoPick(
+  r: Room,
+  team: unknown,
+  outgoing: unknown,
+  incoming: unknown,
+  actorId: number,
+  now: number,
+) {
+  check(
+    r.captain === MANAGER &&
+      !r.finished &&
+      !r.active &&
+      !lane(r) &&
+      r.order.length === r.size &&
+      r.order.some((id) => id === team),
+    "只能在竞拍结束且开赛前调整阵容",
+  );
+  const deal = r.deals.find((d) => d.team === team && d.id === outgoing);
+  check(
+    deal && (deal.kind === "保底" || deal.kind === "补位") && deal.amount === 10,
+    "只能更换原价 10 万的保底或补位选手",
+  );
+  const next = r.players.find((p) => p.id === incoming);
+  check(
+    next && lanes.includes(next.role) && next.role === get(r, deal.id).role,
+    "只能更换同位置选手",
+  );
+  check(!r.deals.some((d) => d.team && d.id === next.id), "该选手已经入队");
+  r.history.push(
+    JSON.stringify({
+      action: "replace",
+      actorId,
+      now,
+      team,
+      outgoing,
+      incoming,
+      batch: deal.batch,
+    }),
+  );
+  deal.id = next.id;
+}
 export function operate(
   r: Room,
   action: string,

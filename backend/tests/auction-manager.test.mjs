@@ -15,9 +15,53 @@ import {
   members,
   get,
   available,
+  replaceAutoPick,
 } from '../src/lib/auction.ts';
 
 const last = (n) => n - 1;
+test('开赛前只换同路未入队选手，保留价格、流拍记录和对阵', () => {
+  const r = setup(8);
+  const teams = captains(r);
+  const swap = (d, id) => replaceAutoPick(r, d.team, d.id, id, 99, 100);
+  assert.throws(() => swap({ team: teams[0].id, id: 1 }, 2));
+  while (lane(r)) {
+    operate(r, 'start', 100, last);
+    if (!r.active) continue;
+    const t = teams.find((t) => maximum(r, t.id));
+    if (lane(r) === 'TOP' && t !== teams[7]) {
+      bid(r, t.id, r.lot, 10, r.opens, last);
+      operate(r, 'sell', r.opens, last);
+    } else advance(r, r.end, last);
+  }
+  const original = structuredClone(r);
+  const free = (role) =>
+    r.players.find((p) => p.role === role && !r.deals.some((d) => d.team && d.id === p.id)).id;
+  const sold = r.deals.find((d) => d.kind === '成交');
+  assert.throws(() => swap(sold, free('TOP')));
+  for (const kind of ['补位', '保底']) {
+    const d = r.deals.find((d) => d.kind === kind);
+    const old = d.id,
+      role = get(r, old).role,
+      next = free(role);
+    assert.throws(() => swap(d, free('MID')));
+    assert.throws(() =>
+      swap(d, r.deals.find((x) => x.team && x.id !== old && get(r, x.id).role === role).id),
+    );
+    swap(d, next);
+    assert.equal(d.id, next);
+    assert.equal(d.amount, 10);
+    swap(d, old);
+  }
+  assert.deepEqual(r.deals, original.deals);
+  assert.deepEqual(r.order, original.order);
+  operate(r, 'finish', 200, last);
+  assert.throws(() =>
+    swap(
+      r.deals.find((d) => d.kind === '补位'),
+      free('JUG'),
+    ),
+  );
+});
 function setup(size, extra = 2) {
   let id = 0;
   const players = lanes.flatMap((role) =>

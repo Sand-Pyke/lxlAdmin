@@ -5,6 +5,7 @@ import {
   MANAGER,
   advance,
   operate,
+  replaceAutoPick,
   bid,
   room,
   check,
@@ -199,7 +200,9 @@ async function mutate(matchId: number, actor?: Actor, body: Input = {}) {
           }
           if (!saved)
             check(action === "lock" && ready(r), "请集齐各路正式选手、队长战队及自我介绍");
-          else operate(r, action, now, randomInt, body.order);
+          else if (action === "replace") {
+            replaceAutoPick(r, body.team, body.outgoing, body.incoming, actor.id, now);
+          } else operate(r, action, now, randomInt, body.order);
           if (r.finished) await publish(tx, matchId, r);
         } else {
           check(
