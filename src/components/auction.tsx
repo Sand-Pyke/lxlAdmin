@@ -108,7 +108,7 @@ function Squads({ r, me }: { r: Room; me: number }) {
                 <span>
                   {deals.length === seats(r) ? "✓ 满员" : deals.length + (5 - seats(r)) + "/5"}
                 </span>{" "}
-                <em>余 {balance(r, c.id)}</em>
+                <em>余 {balance(r, c.id)}万</em>
               </summary>
               {r.captain === MANAGER && (
                 <div>
@@ -122,7 +122,7 @@ function Squads({ r, me }: { r: Room; me: number }) {
                   <div key={role}>
                     <small>{laneName[role]}</small>
                     <span>{role === c.role ? c.name : d ? get(r, d.id).name : "待竞拍"}</span>
-                    <em>{role === c.role ? "队长" : d?.amount}</em>
+                    <em>{role === c.role ? "队长" : d ? d.amount + "万" : null}</em>
                   </div>
                 );
               })}
@@ -147,7 +147,7 @@ function Report({ r }: { r: Room }) {
             get(r, king.team).team +
             "　" +
             king.amount +
-            " 金"
+            "万"
           : "本场暂无竞价成交"}
         　 /　流拍 {r.deals.filter((d) => !d.team).length} 人
       </p>
@@ -175,13 +175,13 @@ function Report({ r }: { r: Room }) {
                     <td key={l}>
                       {d ? get(r, d.id).name : get(r, id).name}
                       <em>
-                        {d ? (d.kind === "成交" ? "" : d.kind + " ") + d.amount + " 金" : "队长"}
+                        {d ? (d.kind === "成交" ? "" : d.kind + " ") + d.amount + "万" : "队长"}
                       </em>
                     </td>
                   );
                 })}
                 <td>
-                  {budget(r) - balance(r, id)} / {balance(r, id)}
+                  {budget(r) - balance(r, id)}万 / {balance(r, id)}万
                 </td>
               </tr>
             ))}
@@ -195,7 +195,7 @@ function Report({ r }: { r: Room }) {
           return (
             d && (
               <p key={l}>
-                {laneName[l]}最高价　{get(r, d.id).name}　·　{d.amount} 金
+                {laneName[l]}最高价　{get(r, d.id).name}　·　{d.amount}万
               </p>
             )
           );
@@ -353,7 +353,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
       const data = await res.json();
       if (!res.ok) throw Error(data.error || "操作失败");
       accept(data);
-      if (action === "bid") note("出价成功 · " + extra.amount + " 金");
+      if (action === "bid") note("出价成功 · " + extra.amount + "万");
     } catch (e) {
       note((e as Error).message);
     } finally {
@@ -399,7 +399,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
             <span>
               {get(r, x.team).team} → {get(r, x.id).name.split("#")[0]}
             </span>
-            <em>{x.amount}</em>
+            <em>{x.amount}万</em>
           </div>
         ))}
       <h3>
@@ -506,7 +506,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                       <p key={d.id}>
                         {get(r, d.id).name}{" "}
                         {d.team
-                          ? " → " + get(r, d.team).team + " · " + d.amount + " 金"
+                          ? " → " + get(r, d.team).team + " · " + d.amount + "万"
                           : "进入流拍池"}
                       </p>
                     ))}
@@ -556,7 +556,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                         {!opening && <Card p={p} />}
                       </div>
                       <div className="aq-quote" key={b?.amount}>
-                        {b ? get(r, b.team).team + " 领先" : "起拍价"} <b>{b?.amount || 10}</b> 金
+                        {b ? get(r, b.team).team + " 领先" : "起拍价"} <b>{b?.amount || 10}</b>万
                       </div>
                       <div className={"aq-clock " + (seconds <= 10 ? "hot" : "")}>
                         <progress max={60} value={seconds} />
@@ -591,14 +591,14 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                               " 担任队长"
                           : list.length
                             ? "本路剩余 " + list.length + " 名选手，等待翻牌"
-                            : "随机分配至空缺战队，每人 10 金"}
+                            : "随机分配至空缺战队，每人 10万"}
                       </p>
-                      <p>每队 {budget(r)} 金　·　10 金起拍　·　60 金封顶</p>
+                      <p>每队 {budget(r)}万　·　10万起拍　·　60万封顶</p>
                       {lastDeal && (
                         <p>
                           上轮{lastDeal.kind}　{get(r, lastDeal.id).name}{" "}
                           {lastDeal.team
-                            ? " · " + get(r, lastDeal.team).team + " " + lastDeal.amount + " 金"
+                            ? " · " + get(r, lastDeal.team).team + " " + lastDeal.amount + "万"
                             : ""}
                         </p>
                       )}
@@ -644,12 +644,12 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                 <div className="aq-wallet">
                   <div>
                     <b>{get(r, me).team}</b>
-                    <span>余额 {balance(r, me)} 金</span>
-                    <span>可出 {max} 金</span>
+                    <span>余额 {balance(r, me)}万</span>
+                    <span>可出 {max}万</span>
                   </div>
                   {p && (
                     <>
-                      {canBid && amount < min && <small>最低出价 {min} 金，请重新选择金额</small>}
+                      {canBid && amount < min && <small>最低出价 {min}万，请重新选择金额</small>}
                       <div>
                         {[1, 5, 10].map((n) => (
                           <button
@@ -657,11 +657,11 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                             disabled={!canBid}
                             onClick={() => price(Math.min(max, (b?.amount ?? 9) + n))}
                           >
-                            +{n}
+                            +{n}万
                           </button>
                         ))}
                         <input
-                          aria-label="出价金额"
+                          aria-label="出价金额（万）"
                           inputMode="numeric"
                           type="number"
                           min={min}
@@ -669,7 +669,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                           value={amount || ""}
                           onChange={(e) => price(Number(e.target.value))}
                           disabled={!canBid}
-                        />
+                        />万
                       </div>
                       <button
                         className="primary"
@@ -690,7 +690,7 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                               ? "余额不足"
                               : r.paused
                                 ? "竞拍暂停"
-                                : "确认出价 " + amount + " 金"}
+                                : "确认出价 " + amount + "万"}
                       </button>
                     </>
                   )}
@@ -714,10 +714,10 @@ export default function Auction({ id, admin = false }: { id: string; admin?: boo
                     </b>
                     <small>{t.name}</small>
                   </div>
-                  <em>余 {balance(r, t.id)}</em>
+                  <em>余 {balance(r, t.id)}万</em>
                   <span>
                     {lead
-                      ? "领先 " + b.amount + " 金"
+                      ? "领先 " + b.amount + "万"
                       : full
                         ? "✓ 满员"
                         : !maximum(r, t.id)

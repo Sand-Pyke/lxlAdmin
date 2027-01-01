@@ -520,6 +520,13 @@
   text-align: center;
   flex: 1;
 }
+@media (max-width: 480px) {
+  .aq-root .aq-wallet > div { gap: 4px; }
+  .aq-wallet button:not(.primary), .aq-wallet input {
+    padding-inline: 6px;
+    white-space: nowrap;
+  }
+}
 .aq-wallet button.primary {
   width: 100%;
 }

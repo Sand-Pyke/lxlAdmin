@@ -84,7 +84,7 @@ export function MatchFormatFields({
           name="custom_team_count"
           label="竞拍规模"
           rules={[{ required: true }, { type: 'enum', enum: [6, 8], message: '请选择六队或八队' }]}
-          extra="创建后在赛事管理指定队长。五路不限报名人数，每队 100 金，10 金起拍，60 金封顶。全程 BO3，决赛 BO5，禁用费用与道具卡。"
+          extra="创建后在赛事管理指定队长。五路不限报名人数，每队 100万，10万起拍，60万封顶。全程 BO3，决赛 BO5，禁用费用与道具卡。"
         >
           <Select
             options={[6, 8].map((value) => ({

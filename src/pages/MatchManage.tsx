@@ -345,7 +345,7 @@ export default function MatchManage() {
                 {board.match.captain_position ? (
                   <Tag color="gold">
                     {board.match.captain_position === 'MANAGER'
-                      ? '独立竞拍队长 · 每队 100 金'
+                      ? '独立竞拍队长 · 每队 100万'
                       : '队长分路：' + label(board.match.captain_position)}
                   </Tag>
                 ) : null}
